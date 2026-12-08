@@ -1,1072 +1,1063 @@
 // Greek New Testament Bible Study App - Frontend JavaScript
+// Three panes: Search (command line + results), Browse (reading), Analysis (word under the mouse).
 
-// Load initial data
+const TAB_LAYOUT = window.matchMedia('(max-width: 1099px), (pointer: coarse)');
+const HOVER_DELAY_MS = 60;
+const BROWSE_FOLLOW_DELAY_MS = 120;
+const HISTORY_KEY = 'commandHistory';
+const HISTORY_MAX = 100;
+
+const SEARCH_PREFIX = /^(\*|\[|(rel|inf)\s)/i;
+const BIBLEWORKS_PREFIX = /^[.'\/;(~=]/;
+const NOT_A_COMMAND = "Not a search or a reference. Start a search with * . ' or /, or type a reference like Rom 8:28.";
+const BIBLEWORKS_UNSUPPORTED = 'That BibleWorks search form is not supported yet.';
+
+let books = [];
+
+const search = {
+    seq: 0,
+    hits: [],          // one {book_code, chapter, verse, corpus} per .result-item, by data-index
+    selected: -1,
+    followTimer: null,
+    relativeData: null,
+};
+
+const commandHistory = {
+    entries: loadHistory(),
+    index: 0,
+    draft: '',
+};
+commandHistory.index = commandHistory.entries.length;
+
+const browse = {
+    bookCode: null,
+    corpus: 'NT',
+    displayMode: 'verse',
+    chapters: new Map(),   // chapter number -> chapter data from /api/read
+    generation: 0,
+    loadingAdjacent: false,
+    hasMoreBefore: true,
+    hasMoreAfter: true,
+    current: null,         // {chapter, verse} last navigated to
+    pendingReveal: false,
+};
+
+const analysis = {
+    shownId: null,
+    shownRef: null,
+    pinnedId: null,
+    frozen: false,
+    hoverTimer: null,
+    requestSeq: 0,
+    cache: new Map(),
+};
+
 document.addEventListener('DOMContentLoaded', () => {
     loadStats();
     loadBooks();
-    
-    // Event listeners
-    document.getElementById('advanced-search-btn').addEventListener('click', performAdvancedSearch);
-    document.getElementById('show-help-btn').addEventListener('click', toggleHelp);
-    document.getElementById('load-reading-btn').addEventListener('click', loadReadingView);
-    document.getElementById('word-popup-close').addEventListener('click', closeWordPopup);
-    
-    // Display mode change listener
-    document.querySelectorAll('input[name="display-mode"]').forEach(radio => {
-        radio.addEventListener('change', handleDisplayModeChange);
-    });
-    
-    // Enable search on Enter key
-    document.querySelectorAll('input').forEach(input => {
-        input.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') {
-                if (input.id === 'advanced-search') {
-                    performAdvancedSearch();
-                } else if (input.id === 'read-chapter') {
-                    loadReadingView();
-                } else {
-                    performSearch();
-                }
-            }
-        });
-    });
+    setupWorkspaceTabs();
+    setupSearchPane();
+    setupBrowsePane();
+    setupAnalysisPane();
 });
 
-// Load database statistics
-async function loadStats() {
-    try {
-        const response = await fetch('/api/stats');
-        const data = await response.json();
-        
-        document.getElementById('stat-words').textContent = 
-            `${data.total_words.toLocaleString()} words`;
-        document.getElementById('stat-lemmas').textContent = 
-            `${data.unique_lemmas.toLocaleString()} unique lemmas`;
-        document.getElementById('stat-books').textContent = 
-            `${data.total_books} books`;
-    } catch (error) {
-        console.error('Error loading stats:', error);
-    }
+// ============================================================================
+// HELPERS
+// ============================================================================
+
+function el(id) {
+    return document.getElementById(id);
 }
 
-// Load list of books
-async function loadBooks() {
-    try {
-        const response = await fetch('/api/books');
-        const books = await response.json();
-        
-        // Populate reading view dropdown
-        const readSelect = document.getElementById('read-book');
-        books.forEach(book => {
-            const option = document.createElement('option');
-            option.value = book.book_code;
-            option.textContent = `${book.book_name} (${book.corpus})`;
-            option.dataset.corpus = book.corpus;
-            readSelect.appendChild(option);
-        });
-    } catch (error) {
-        console.error('Error loading books:', error);
-    }
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
 }
 
-// Display search results (for backward compatibility)
-function displayResults(data) {
-    document.getElementById('loading').style.display = 'none';
-    
-    const container = document.getElementById('results-container');
-    const countDisplay = document.getElementById('results-count');
-    
-    if (data.count === 0) {
-        container.innerHTML = 
-            '<div class="no-results"><p>No results found.</p><p>Try adjusting your search criteria.</p></div>';
-        countDisplay.textContent = '';
-        return;
-    }
-    
-    countDisplay.textContent = `${data.count} result${data.count !== 1 ? 's' : ''}${data.limited ? ' (limited)' : ''}`;
-    
-    // Group results by verse
-    const groupedResults = groupByVerse(data.results);
-    
-    container.innerHTML = '';
-    groupedResults.forEach(group => {
-        const resultItem = createResultItem(group);
-        container.appendChild(resultItem);
-    });
-}
-
-// Group results by verse reference
-function groupByVerse(results) {
-    const groups = {};
-    
-    results.forEach(result => {
-        const key = `${result.book_code}-${result.chapter}-${result.verse}`;
-        
-        if (!groups[key]) {
-            groups[key] = {
-                reference: result.reference,
-                verse_text: result.verse_text || '',
-                words: []
-            };
-        }
-        
-        groups[key].words.push(result);
-    });
-    
-    return Object.values(groups);
-}
-
-// Create a result item element
-function createResultItem(group) {
-    const item = document.createElement('div');
-    item.className = 'result-item';
-    
-    // Reference
-    const reference = document.createElement('div');
-    reference.className = 'result-reference';
-    reference.textContent = group.reference;
-    item.appendChild(reference);
-    
-    // Verse text (if available)
-    if (group.verse_text) {
-        const verse = document.createElement('div');
-        verse.className = 'result-verse';
-        verse.innerHTML = highlightWords(group.verse_text, group.words);
-        item.appendChild(verse);
-    }
-    
-    // Word details
-    group.words.forEach((word, index) => {
-        if (index > 0) {
-            const divider = document.createElement('hr');
-            divider.style.margin = '15px 0';
-            divider.style.border = 'none';
-            divider.style.borderTop = '1px solid var(--border)';
-            item.appendChild(divider);
-        }
-        
-        const details = createWordDetails(word);
-        item.appendChild(details);
-    });
-    
-    return item;
-}
-
-// Highlight matching words in verse text
-function highlightWords(verseText, words) {
-    let highlighted = verseText;
-    
-    words.forEach(word => {
-        if (word.word) {
-            const regex = new RegExp(`(${escapeRegex(word.word)})`, 'g');
-            highlighted = highlighted.replace(regex, '<span class="result-word">$1</span>');
-        }
-    });
-    
-    return highlighted;
-}
-
-// Escape special regex characters
-function escapeRegex(str) {
-    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-// Create word details section
-function createWordDetails(word) {
-    const details = document.createElement('div');
-    details.className = 'result-details';
-    
-    const fields = [
-        { label: 'Word', value: word.word },
-        { label: 'Lemma', value: word.lemma },
-        { label: 'Part of Speech', value: word.pos },
-        { label: 'Tense', value: word.tense },
-        { label: 'Voice', value: word.voice },
-        { label: 'Mood', value: word.mood },
-        { label: 'Case', value: word.case },
-        { label: 'Number', value: word.number },
-        { label: 'Gender', value: word.gender },
-        { label: 'Morph Code', value: word.morph_code },
-    ];
-    
-    fields.forEach(field => {
-        if (field.value) {
-            const item = document.createElement('div');
-            item.className = 'detail-item';
-            
-            const label = document.createElement('div');
-            label.className = 'detail-label';
-            label.textContent = field.label;
-            
-            const value = document.createElement('div');
-            value.className = 'detail-value';
-            value.textContent = capitalize(field.value);
-            
-            item.appendChild(label);
-            item.appendChild(value);
-            details.appendChild(item);
-        }
-    });
-    
-    return details;
-}
-
-// Capitalize first letter (helper function)
 function capitalize(str) {
     if (!str) return '';
     return str.charAt(0).toUpperCase() + str.slice(1);
 }
 
-// Toggle help display
-function toggleHelp() {
-    const helpDiv = document.getElementById('search-help');
-    if (helpDiv.style.display === 'none') {
-        helpDiv.style.display = 'block';
-    } else {
-        helpDiv.style.display = 'none';
-    }
+function plural(n, word) {
+    return `${n} ${word}${n !== 1 ? 's' : ''}`;
 }
 
-// Perform advanced search
-async function performAdvancedSearch() {
-    const query = document.getElementById('advanced-search').value.trim();
-    
-    if (!query) {
-        displayResults({ results: [], count: 0 });
-        return;
-    }
-    
-    // Get corpus selection
-    const corpora = [];
-    if (document.getElementById('corpus-nt').checked) {
-        corpora.push('NT');
-    }
-    if (document.getElementById('corpus-lxx').checked) {
-        corpora.push('LXX');
-    }
-    
-    if (corpora.length === 0) {
-        document.getElementById('results-container').innerHTML = 
-            '<div class="no-results"><p>Please select at least one corpus to search.</p></div>';
-        return;
-    }
-    
-    // Show loading
-    document.getElementById('loading').style.display = 'block';
-    document.getElementById('results-container').innerHTML = '';
-    document.getElementById('results-count').textContent = '';
-    
-    try {
-        const response = await fetch('/api/advanced-search', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ 
-                query: query,
-                corpora: corpora
-            }),
-        });
-        
-        const data = await response.json();
-        
-        if (data.error) {
-            document.getElementById('loading').style.display = 'none';
-            document.getElementById('results-container').innerHTML = 
-                `<div class="no-results"><p>Error: ${data.error}</p><p>Check your syntax and try again.</p></div>`;
-            return;
-        }
-        
-        // Check if it's a relative search
-        if (data.is_relative_search) {
-            // Store data for re-search
-            currentRelativeSearchData = data;
-            
-            // Display word selection panel
-            displayWordSelectionPanel(data.source_verse);
-            
-            // Display relative results
-            displayRelativeResults(data);
-        } else if (data.is_inference_search) {
-            // Display inference results
-            displayInferenceResults(data);
-        } else {
-            // Normal advanced search results
-            displayResults(data);
-        }
-    } catch (error) {
-        console.error('Advanced search error:', error);
-        document.getElementById('loading').style.display = 'none';
-        document.getElementById('results-container').innerHTML = 
-            '<div class="no-results"><p>Error performing search. Please try again.</p></div>';
-    }
+function isHidden(element) {
+    return element.offsetParent === null;
 }
 
-// Global variable to store current relative search data
-let currentRelativeSearchData = null;
-
-// Display word selection panel with checkboxes
-function displayWordSelectionPanel(sourceVerse) {
-    const panel = document.getElementById('word-selection-panel');
-    const refSpan = document.getElementById('source-verse-ref');
-    const textP = document.getElementById('source-verse-text');
-    const checkboxContainer = document.getElementById('word-checkboxes');
-    
-    refSpan.textContent = sourceVerse.reference;
-    textP.textContent = sourceVerse.text;
-    
-    // Create checkboxes for each word
-    checkboxContainer.innerHTML = '';
-    sourceVerse.words.forEach((wordData, index) => {
-        const label = document.createElement('label');
-        label.className = 'word-checkbox';
-        
-        // Add weight class for styling
-        const weightClass = wordData.weight >= 3 ? 'high-weight' : 'low-weight';
-        label.classList.add(weightClass);
-        
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.checked = true;
-        checkbox.value = index;
-        checkbox.dataset.lemma = wordData.lemma;
-        checkbox.dataset.pos = wordData.pos;
-        checkbox.dataset.weight = wordData.weight;
-        
-        const span = document.createElement('span');
-        span.textContent = `${wordData.lemma} (${wordData.pos})`;
-        
-        label.appendChild(checkbox);
-        label.appendChild(span);
-        checkboxContainer.appendChild(label);
-    });
-    
-    // Show panel
-    panel.style.display = 'block';
-    
-    // Scroll the panel into view smoothly
-    setTimeout(() => {
-        panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }, 100);
-    
-    // Add event listeners for filter buttons
-    document.getElementById('re-search-btn').onclick = performReSearch;
-    document.getElementById('select-all-words-btn').onclick = () => selectWords('all');
-    document.getElementById('select-none-words-btn').onclick = () => selectWords('none');
-    document.getElementById('select-important-words-btn').onclick = () => selectWords('important');
-}
-
-// Select/deselect words based on filter
-function selectWords(filter) {
-    const checkboxes = document.querySelectorAll('#word-checkboxes input[type="checkbox"]');
-    
-    checkboxes.forEach(cb => {
-        if (filter === 'all') {
-            cb.checked = true;
-        } else if (filter === 'none') {
-            cb.checked = false;
-        } else if (filter === 'important') {
-            // Select only high-weight words (verbs, nouns, adjectives, adverbs)
-            cb.checked = parseInt(cb.dataset.weight) >= 3;
-        }
-    });
-}
-
-// Re-search with selected words
-async function performReSearch() {
-    if (!currentRelativeSearchData) {
-        alert('No search data available. Please perform a search first.');
-        return;
-    }
-    
-    // Get selected words
-    const checkboxes = document.querySelectorAll('#word-checkboxes input[type="checkbox"]:checked');
-    const selectedLemmas = Array.from(checkboxes).map(cb => {
-        const index = parseInt(cb.value);
-        return currentRelativeSearchData.source_verse.words[index];
-    });
-    
-    if (selectedLemmas.length === 0) {
-        alert('Please select at least one word');
-        return;
-    }
-    
-    // Get selected corpora from main checkboxes
-    const corpora = [];
-    if (document.getElementById('corpus-nt').checked) corpora.push('NT');
-    if (document.getElementById('corpus-lxx').checked) corpora.push('LXX');
-    
-    // Show loading
-    document.getElementById('loading').style.display = 'flex';
-    document.getElementById('results-container').innerHTML = '';
-    
-    try {
-        const response = await fetch('/api/advanced-search', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ 
-                query: `rel ${currentRelativeSearchData.source_verse.reference}`,
-                corpora: corpora,
-                lemmas: selectedLemmas
-            }),
-        });
-        
-        const data = await response.json();
-        
-        if (data.error) {
-            document.getElementById('loading').style.display = 'none';
-            document.getElementById('results-container').innerHTML = 
-                `<div class="no-results"><p>Error: ${data.error}</p></div>`;
-            return;
-        }
-        
-        // Update current data
-        currentRelativeSearchData = data;
-        
-        // Display results
-        displayRelativeResults(data);
-        
-    } catch (error) {
-        console.error('Re-search error:', error);
-        document.getElementById('loading').style.display = 'none';
-        document.getElementById('results-container').innerHTML = 
-            '<div class="no-results"><p>Error performing search. Please try again.</p></div>';
-    }
-}
-
-// Display relative search results
-function displayRelativeResults(data) {
-    document.getElementById('loading').style.display = 'none';
-    
-    const container = document.getElementById('results-container');
-    const countSpan = document.getElementById('results-count');
-    
-    if (data.results.length === 0) {
-        container.innerHTML = '<div class="no-results"><p>No similar verses found.</p></div>';
-        countSpan.textContent = '0 results';
-        return;
-    }
-    
-    // Update count
-    countSpan.textContent = `${data.results.length} result${data.results.length !== 1 ? 's' : ''}`;
-    if (data.limited) {
-        countSpan.textContent += ' (showing top 100)';
-    }
-    
-    // Build results HTML
-    let html = '<div class="relative-results">';
-    html += `<div class="source-verse-display">
-                <h3>Source Verse: ${data.source_verse.reference}</h3>
-                <p class="verse-text">${data.source_verse.text}</p>
-             </div>`;
-    
-    data.results.forEach(result => {
-        html += `
-            <div class="result-item relative-result-item">
-                <div class="result-header">
-                    <span class="reference">${result.reference}</span>
-                    <span class="similarity-score" title="Similarity score based on matching lemmas">
-                        Score: ${result.score} (${result.match_count} word${result.match_count !== 1 ? 's' : ''})
-                    </span>
-                </div>
-                <div class="result-text">${result.verse_text}</div>
-                <div class="matched-lemmas">
-                    <strong>Matched lemmas:</strong> ${result.matched_lemmas.join(', ')}
-                </div>
-            </div>
-        `;
-    });
-    html += '</div>';
-    
-    container.innerHTML = html;
-}
-
-// Helper function to create highlighted verse text with POS colors
-function buildHighlightedVerseText(words) {
-    if (!words || words.length === 0) {
-        return '';
-    }
-    
-    return words.map(w => {
-        const pos = (w.pos || 'unknown').toLowerCase();
-        return `<span class="pos-${pos}">${w.word}</span>`;
+// Render verse tokens as inspectable words. classFor(token) may add classes.
+function tokensHtml(tokens, classFor = () => '') {
+    return (tokens || []).map(t => {
+        const classes = ['greek-word'];
+        const extra = classFor(t);
+        if (extra) classes.push(extra);
+        if (String(t.id) === analysis.pinnedId) classes.push('pinned');
+        return `<span class="${classes.join(' ')}" data-word-id="${t.id}">${escapeHtml(t.word)}</span>`;
     }).join(' ');
 }
 
-// Helper function to create highlighted pattern display with POS colors
-function buildHighlightedPattern(patterns) {
-    if (!patterns || patterns.length === 0) {
-        return '';
+async function loadStats() {
+    try {
+        const response = await fetch('/api/stats');
+        const data = await response.json();
+        el('stat-words').textContent = `${data.total_words.toLocaleString()} words`;
+        el('stat-lemmas').textContent = `${data.unique_lemmas.toLocaleString()} lemmas`;
+        el('stat-books').textContent = `${data.total_books} books`;
+    } catch (error) {
+        console.error('Error loading stats:', error);
     }
-    
-    return patterns.map(p => {
+}
+
+async function loadBooks() {
+    try {
+        const response = await fetch('/api/books');
+        books = await response.json();
+        populateBookSelect(browse.corpus);
+    } catch (error) {
+        console.error('Error loading books:', error);
+    }
+}
+
+function populateBookSelect(corpus) {
+    const select = el('read-book');
+    const current = select.value;
+    select.innerHTML = '<option value="">Book…</option>' + books
+        .filter(b => (b.corpus || 'NT') === corpus)
+        .map(b => `<option value="${b.book_code}">${escapeHtml(b.book_name)}</option>`)
+        .join('');
+    if ([...select.options].some(o => o.value === current)) {
+        select.value = current;
+    }
+}
+
+// ============================================================================
+// WORKSPACE TABS (narrow or touch-first screens)
+// ============================================================================
+
+function setupWorkspaceTabs() {
+    document.querySelectorAll('.workspace-tab').forEach(button => {
+        button.addEventListener('click', () => showWorkspaceTab(button.dataset.tab));
+    });
+}
+
+function showWorkspaceTab(tab) {
+    el('workspace').dataset.tab = tab;
+    document.querySelectorAll('.workspace-tab').forEach(button => {
+        button.setAttribute('aria-selected', String(button.dataset.tab === tab));
+    });
+    if (tab === 'browse' && browse.pendingReveal && browse.current) {
+        revealVerse(browse.current.chapter, browse.current.verse);
+    }
+}
+
+// ============================================================================
+// SEARCH PANE: command line
+// ============================================================================
+
+function setupSearchPane() {
+    el('advanced-search').addEventListener('keydown', handleCommandKey);
+    el('show-help-btn').addEventListener('click', toggleHelp);
+    el('options-btn').addEventListener('click', toggleOptionsMenu);
+
+    const results = el('results-container');
+    results.addEventListener('keydown', handleResultsKey);
+    results.addEventListener('click', handleResultsClick);
+
+    el('re-search-btn').addEventListener('click', performReSearch);
+    el('select-all-words-btn').addEventListener('click', () => selectWords('all'));
+    el('select-none-words-btn').addEventListener('click', () => selectWords('none'));
+    el('select-important-words-btn').addEventListener('click', () => selectWords('important'));
+
+    document.addEventListener('click', e => {
+        if (!e.target.closest('.menu')) closeOptionsMenu();
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') closeOptionsMenu();
+    });
+}
+
+function toggleHelp() {
+    const help = el('search-help');
+    help.hidden = !help.hidden;
+    el('show-help-btn').setAttribute('aria-expanded', String(!help.hidden));
+}
+
+function toggleOptionsMenu() {
+    const menu = el('options-menu');
+    menu.hidden = !menu.hidden;
+    el('options-btn').setAttribute('aria-expanded', String(!menu.hidden));
+}
+
+function closeOptionsMenu() {
+    el('options-menu').hidden = true;
+    el('options-btn').setAttribute('aria-expanded', 'false');
+}
+
+function setMessage(text, isError = false) {
+    const message = el('command-message');
+    message.textContent = text;
+    message.classList.toggle('is-error', isError);
+}
+
+function getSelectedCorpora() {
+    const corpora = [];
+    if (el('corpus-nt').checked) corpora.push('NT');
+    if (el('corpus-lxx').checked) corpora.push('LXX');
+    return corpora;
+}
+
+function handleCommandKey(e) {
+    const input = e.currentTarget;
+
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        runCommand(input.value);
+    } else if (e.key === 'Escape') {
+        e.preventDefault();
+        input.value = '';
+        commandHistory.index = commandHistory.entries.length;
+        setMessage('');
+    } else if (e.key === 'ArrowUp') {
+        if (commandHistory.index === 0 || !commandHistory.entries.length) return;
+        e.preventDefault();
+        if (commandHistory.index === commandHistory.entries.length) commandHistory.draft = input.value;
+        commandHistory.index -= 1;
+        setCommandText(commandHistory.entries[commandHistory.index]);
+    } else if (e.key === 'ArrowDown') {
+        if (commandHistory.index >= commandHistory.entries.length) return;
+        e.preventDefault();
+        commandHistory.index += 1;
+        setCommandText(commandHistory.index === commandHistory.entries.length ? commandHistory.draft : commandHistory.entries[commandHistory.index]);
+    }
+}
+
+function setCommandText(text) {
+    const input = el('advanced-search');
+    input.value = text;
+    input.setSelectionRange(text.length, text.length);
+}
+
+function loadHistory() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(HISTORY_KEY));
+        return Array.isArray(saved) ? saved : [];
+    } catch {
+        return [];
+    }
+}
+
+function remember(entry) {
+    if (commandHistory.entries[commandHistory.entries.length - 1] !== entry) {
+        commandHistory.entries.push(entry);
+        if (commandHistory.entries.length > HISTORY_MAX) commandHistory.entries.shift();
+        try {
+            localStorage.setItem(HISTORY_KEY, JSON.stringify(commandHistory.entries));
+        } catch {
+            // History still works for this session.
+        }
+    }
+    commandHistory.index = commandHistory.entries.length;
+    commandHistory.draft = '';
+}
+
+// Reads the command line in the order the spec gives:
+// current syntax, BibleWorks forms, reference, then a bare query.
+async function runCommand(raw) {
+    const text = raw.trim();
+    if (!text) return;
+
+    if (SEARCH_PREFIX.test(text)) {
+        remember(text);
+        await runSearch(text);
+        return;
+    }
+
+    if (BIBLEWORKS_PREFIX.test(text)) {
+        setMessage(BIBLEWORKS_UNSUPPORTED, true);
+        return;
+    }
+
+    const ref = await resolveReference(text);
+    if (ref.place) {
+        remember(text);
+        setMessage('');
+        const { book_code, chapter, verse, corpus } = ref.place;
+        if (TAB_LAYOUT.matches) showWorkspaceTab('browse');
+        navigateBrowse(book_code, chapter, verse, corpus);
+        return;
+    }
+    if (ref.error) {
+        setMessage(ref.error, true);
+        return;
+    }
+
+    await runSearch(text, { bare: true });
+}
+
+async function resolveReference(text) {
+    try {
+        const response = await fetch(`/api/resolve-ref?q=${encodeURIComponent(text)}`);
+        const data = await response.json();
+        if (response.ok) return { place: data };
+        // A reference that parsed but is not in the text gets its own message.
+        return data.parsed ? { error: data.error } : {};
+    } catch {
+        return {};
+    }
+}
+
+async function postSearch(body) {
+    const response = await fetch('/api/advanced-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    });
+    return response.json();
+}
+
+// bare: the text had no search prefix, so a failed or empty search means
+// it was neither a search nor a reference, and nothing else changes.
+async function runSearch(query, { bare = false } = {}) {
+    const corpora = getSelectedCorpora();
+    if (!corpora.length) {
+        setMessage('Choose at least one corpus under Options.', true);
+        return;
+    }
+
+    const seq = ++search.seq;
+    setMessage('Searching…');
+
+    let data;
+    try {
+        data = await postSearch({ query, corpora });
+    } catch (error) {
+        console.error('Search error:', error);
+        if (seq === search.seq) setMessage('Could not reach the server. Try again.', true);
+        return;
+    }
+    if (seq !== search.seq) return;
+
+    if (bare) {
+        if (data.error || !data.count) {
+            setMessage(NOT_A_COMMAND, true);
+            return;
+        }
+        remember(query);
+    }
+
+    if (data.error) {
+        setMessage(`Error: ${data.error}`, true);
+        return;
+    }
+
+    setMessage('');
+    if (data.is_relative_search) {
+        search.relativeData = data;
+        displayWordSelectionPanel(data.source_verse);
+        displayRelativeResults(data);
+    } else {
+        el('word-selection-panel').hidden = true;
+        search.relativeData = null;
+        if (data.is_inference_search) {
+            displayInferenceResults(data);
+        } else {
+            displayResults(data);
+        }
+    }
+}
+
+// ============================================================================
+// SEARCH PANE: results list
+// ============================================================================
+
+function setResultsCount(text) {
+    el('results-count').textContent = text;
+}
+
+function renderNoResults(text) {
+    search.hits = [];
+    search.selected = -1;
+    el('results-container').innerHTML = `<div class="no-results">${escapeHtml(text)}</div>`;
+}
+
+// items: [{place: {book_code, chapter, verse, corpus}, reference, html}]
+function renderHits(items, prefaceHtml = '') {
+    search.hits = items.map(item => item.place);
+    search.selected = -1;
+    const container = el('results-container');
+    container.innerHTML = prefaceHtml + items.map((item, i) => `
+        <div class="result-item" role="option" aria-selected="false" data-index="${i}" data-ref="${escapeHtml(item.reference)}">
+            ${item.html}
+        </div>`).join('');
+    container.scrollTop = 0;
+}
+
+function displayResults(data) {
+    const groups = groupByVerse(data.results);
+    setResultsCount(`${plural(data.count, 'result')}${data.limited ? ' (limited)' : ''}`);
+
+    if (!groups.length) {
+        renderNoResults('No results found.');
+        return;
+    }
+
+    renderHits(groups.map(group => ({
+        place: group,
+        reference: group.reference,
+        html: `
+            <div class="result-header"><span class="result-reference">${escapeHtml(group.reference)}</span></div>
+            <div class="result-verse">${group.tokens.length
+                ? tokensHtml(group.tokens, t => (group.hitWords.has(t.word) ? 'hit' : ''))
+                : escapeHtml(group.verse_text)}</div>`,
+    })));
+}
+
+// One entry per verse, with the forms of the words that matched.
+function groupByVerse(results) {
+    const groups = new Map();
+    results.forEach(result => {
+        const key = `${result.book_code}-${result.chapter}-${result.verse}`;
+        if (!groups.has(key)) {
+            groups.set(key, {
+                book_code: result.book_code,
+                chapter: result.chapter,
+                verse: result.verse,
+                corpus: result.corpus,
+                reference: result.reference,
+                verse_text: result.verse_text || '',
+                tokens: result.verse_tokens || [],
+                hitWords: new Set(),
+            });
+        }
+        groups.get(key).hitWords.add(result.word);
+    });
+    return [...groups.values()];
+}
+
+function sourceVerseHtml(source, wordsHtml, extraHtml = '') {
+    return `
+        <div class="source-verse-display" data-ref="${escapeHtml(source.reference)}">
+            <h3>Source Verse: ${escapeHtml(source.reference)}</h3>
+            <p class="verse-text">${wordsHtml}</p>
+            ${extraHtml}
+        </div>`;
+}
+
+function displayRelativeResults(data) {
+    const count = data.results.length;
+    setResultsCount(`${plural(count, 'result')}${data.limited ? ' (showing top 100)' : ''}`);
+
+    if (!count) {
+        renderNoResults('No similar verses found.');
+        return;
+    }
+
+    const source = data.source_verse;
+    const preface = sourceVerseHtml(source, source.verse_tokens ? tokensHtml(source.verse_tokens) : escapeHtml(source.text));
+
+    renderHits(data.results.map(result => {
+        const matched = new Set(result.matched_lemmas);
+        return {
+            place: result,
+            reference: result.reference,
+            html: `
+                <div class="result-header">
+                    <span class="result-reference">${escapeHtml(result.reference)}</span>
+                    <span class="result-score" title="Similarity score based on matching lemmas">
+                        Score ${result.score} (${plural(result.match_count, 'word')})
+                    </span>
+                </div>
+                <div class="result-verse">${result.verse_tokens
+                    ? tokensHtml(result.verse_tokens, t => (matched.has(t.lemma) ? 'matched' : ''))
+                    : result.verse_text}</div>
+                <div class="result-meta">Matched lemmas: <span class="greek">${escapeHtml(result.matched_lemmas.join(', '))}</span></div>`,
+        };
+    }), preface);
+}
+
+function posClass(pos) {
+    return `pos-${(pos || 'unknown').toLowerCase()}`;
+}
+
+function buildHighlightedPattern(patterns) {
+    return (patterns || []).map(p => {
         const posStr = (typeof p === 'string' ? p : p.pattern_str || p.pos || 'unknown').toLowerCase();
-        return `<span class="pos-${posStr}">${posStr}</span>`;
+        return `<span class="${escapeHtml(posClass(posStr))}">${escapeHtml(posStr)}</span>`;
     }).join(' → ');
 }
 
 function displayInferenceResults(data) {
-    document.getElementById('loading').style.display = 'none';
-    
-    const container = document.getElementById('results-container');
-    const countSpan = document.getElementById('results-count');
-    
-    if (data.results.length === 0) {
-        container.innerHTML = '<div class="no-results"><p>No verses with similar syntax found.</p></div>';
-        countSpan.textContent = '0 results';
+    const count = data.results.length;
+    setResultsCount(plural(count, 'result'));
+
+    if (!count) {
+        renderNoResults('No verses with similar syntax found.');
         return;
     }
-    
-    // Update count
-    countSpan.textContent = `${data.results.length} result${data.results.length !== 1 ? 's' : ''}`;
-    
-    // Build highlighted source verse text
-    const sourceVerseHighlighted = data.source_verse.words 
-        ? buildHighlightedVerseText(data.source_verse.words)
-        : data.source_verse.text;
-    
-    // Build highlighted source pattern
-    const sourcePatternHighlighted = data.source_verse.pattern_objects
-        ? buildHighlightedPattern(data.source_verse.pattern_objects)
-        : data.source_verse.pattern.join(' → ');
-    
-    // Build results HTML
-    let html = '<div class="inference-results">';
-    html += `<div class="source-verse-display">
-                <h3>Source Verse: ${data.source_verse.reference}</h3>
-                <p class="verse-text">${sourceVerseHighlighted}</p>
-                <div class="pattern-display">
-                    <strong>Syntactic Pattern:</strong> 
-                    <code class="pattern-code">${sourcePatternHighlighted}</code>
-                </div>
-             </div>`;
-    
-    data.results.forEach(result => {
-        // Build highlighted verse text
-        const verseHighlighted = result.verse_words
-            ? buildHighlightedVerseText(result.verse_words)
-            : result.verse_text;
-        
-        // Build highlighted pattern
-        const patternHighlighted = result.pattern_objects
-            ? buildHighlightedPattern(result.pattern_objects)
-            : result.pattern.join(' → ');
-        
-        html += `
-            <div class="result-item inference-result-item">
-                <div class="result-header">
-                    <span class="reference">${result.reference}</span>
-                    <span class="similarity-score" title="Similarity percentage based on syntactic structure">
-                        ${result.similarity}% similar
-                    </span>
-                </div>
-                <div class="result-text">${verseHighlighted}</div>
-                <div class="pattern-info">
-                    <strong>Pattern:</strong> <code class="pattern-code">${patternHighlighted}</code>
-                    <span class="pattern-stats">
-                        (Edit distance: ${result.edit_distance}, Length diff: ${result.length_diff})
-                    </span>
-                </div>
+
+    const source = data.source_verse;
+    const sourceWords = source.verse_tokens
+        ? tokensHtml(source.verse_tokens, t => posClass(t.pos))
+        : escapeHtml(source.text);
+    const sourcePattern = source.pattern_objects
+        ? buildHighlightedPattern(source.pattern_objects)
+        : escapeHtml(source.pattern.join(' → '));
+    const preface = sourceVerseHtml(source, sourceWords, `
+        <div class="pattern-display">
+            <strong>Syntactic Pattern:</strong> <code class="pattern-code">${sourcePattern}</code>
+        </div>`);
+
+    renderHits(data.results.map(result => ({
+        place: result,
+        reference: result.reference,
+        html: `
+            <div class="result-header">
+                <span class="result-reference">${escapeHtml(result.reference)}</span>
+                <span class="result-score" title="Similarity percentage based on syntactic structure">${result.similarity}% similar</span>
             </div>
-        `;
-    });
-    html += '</div>';
-    
-    container.innerHTML = html;
+            <div class="result-verse">${result.verse_tokens
+                ? tokensHtml(result.verse_tokens, t => posClass(t.pos))
+                : escapeHtml(result.verse_text)}</div>
+            <div class="result-meta">
+                Pattern: <code class="pattern-code">${result.pattern_objects
+                    ? buildHighlightedPattern(result.pattern_objects)
+                    : escapeHtml(result.pattern.join(' → '))}</code>
+                (edit distance ${result.edit_distance}, length difference ${result.length_diff})
+            </div>`,
+    })), preface);
 }
 
-// ============================================================================
-// WORD INFO POPUP
-// ============================================================================
+function selectHit(index, { scroll = true } = {}) {
+    if (index < 0 || index >= search.hits.length) return;
+    const container = el('results-container');
 
-let activeWordPopupId = null;
+    const previous = container.querySelector('.result-item.selected');
+    if (previous) {
+        previous.classList.remove('selected');
+        previous.setAttribute('aria-selected', 'false');
+    }
+    const item = container.querySelector(`.result-item[data-index="${index}"]`);
+    item.classList.add('selected');
+    item.setAttribute('aria-selected', 'true');
+    search.selected = index;
+    if (scroll) item.scrollIntoView({ block: 'nearest' });
 
-function buildVerseHtml(words) {
-    return words
-        .map(w => `<span class="greek-word" data-word-id="${w.id}">${w.word}</span>`)
-        .join(' ');
+    const place = search.hits[index];
+    clearTimeout(search.followTimer);
+    search.followTimer = setTimeout(() => {
+        goToVerse(place.book_code, place.chapter, place.verse, place.corpus || 'NT');
+    }, BROWSE_FOLLOW_DELAY_MS);
 }
 
-function attachWordClickHandlers(container) {
-    container.querySelectorAll('.greek-word').forEach(span => {
-        span.addEventListener('click', handleWordClick);
-    });
+function visibleHitCount() {
+    const container = el('results-container');
+    const item = container.querySelector('.result-item');
+    if (!item || !item.offsetHeight) return 1;
+    return Math.max(1, Math.floor(container.clientHeight / item.offsetHeight));
 }
 
-async function handleWordClick(event) {
-    event.stopPropagation();
-    const wordId = event.currentTarget.dataset.wordId;
-    if (!wordId) return;
+function handleResultsKey(e) {
+    const last = search.hits.length - 1;
+    if (last < 0) return;
+    const current = search.selected;
+    let next;
 
-    // Toggle off if same word clicked again
-    if (activeWordPopupId === wordId) {
-        closeWordPopup();
+    switch (e.key) {
+        case 'ArrowDown': next = current < 0 ? 0 : current + 1; break;
+        case 'ArrowUp': next = current < 0 ? 0 : current - 1; break;
+        case 'PageDown': next = Math.max(current, 0) + visibleHitCount(); break;
+        case 'PageUp': next = Math.max(current, 0) - visibleHitCount(); break;
+        case 'Home': next = 0; break;
+        case 'End': next = last; break;
+        default: return;
+    }
+    e.preventDefault();
+    selectHit(Math.min(Math.max(next, 0), last));
+}
+
+function handleResultsClick(e) {
+    const example = e.target.closest('[data-example]');
+    if (example) {
+        setCommandText(example.textContent);
+        runCommand(example.textContent);
         return;
     }
 
-    // Mark as active
-    document.querySelectorAll('.greek-word.active-word').forEach(el => el.classList.remove('active-word'));
-    event.currentTarget.classList.add('active-word');
-    activeWordPopupId = wordId;
+    const item = e.target.closest('.result-item');
+    if (!item) return;
+    selectHit(Number(item.dataset.index), { scroll: false });
+    if (TAB_LAYOUT.matches && !e.target.closest('.greek-word')) {
+        showWorkspaceTab('browse');
+    }
+}
 
-    const popup = document.getElementById('word-popup');
-    popup.classList.add('loading');
-    popup.style.display = 'block';
-    positionPopup(popup, event.currentTarget);
+// ============================================================================
+// SEARCH PANE: *rel word selection
+// ============================================================================
 
-    document.getElementById('popup-word').textContent = '…';
-    document.getElementById('popup-gloss').textContent = '';
-    document.getElementById('popup-lemma').textContent = '';
-    document.getElementById('popup-parsing').innerHTML = '';
-    document.getElementById('popup-freq').textContent = '';
+function displayWordSelectionPanel(sourceVerse) {
+    el('source-verse-ref').textContent = sourceVerse.reference;
+    const text = el('source-verse-text');
+    text.dataset.ref = sourceVerse.reference;
+    text.innerHTML = sourceVerse.verse_tokens ? tokensHtml(sourceVerse.verse_tokens) : escapeHtml(sourceVerse.text);
 
+    el('word-checkboxes').innerHTML = sourceVerse.words.map((wordData, index) => `
+        <label class="word-checkbox ${wordData.weight >= 3 ? 'high-weight' : 'low-weight'}">
+            <input type="checkbox" checked value="${index}" data-weight="${wordData.weight}">
+            <span>${escapeHtml(wordData.lemma)} (${escapeHtml(wordData.pos)})</span>
+        </label>`).join('');
+
+    el('word-selection-panel').hidden = false;
+}
+
+function selectWords(filter) {
+    document.querySelectorAll('#word-checkboxes input[type="checkbox"]').forEach(cb => {
+        if (filter === 'all') cb.checked = true;
+        else if (filter === 'none') cb.checked = false;
+        else if (filter === 'important') cb.checked = Number(cb.dataset.weight) >= 3;
+    });
+}
+
+async function performReSearch() {
+    const current = search.relativeData;
+    if (!current) {
+        setMessage('Run a *rel search first.', true);
+        return;
+    }
+
+    const selectedLemmas = [...document.querySelectorAll('#word-checkboxes input:checked')]
+        .map(cb => current.source_verse.words[Number(cb.value)]);
+    if (!selectedLemmas.length) {
+        setMessage('Select at least one word.', true);
+        return;
+    }
+
+    const corpora = getSelectedCorpora();
+    if (!corpora.length) {
+        setMessage('Choose at least one corpus under Options.', true);
+        return;
+    }
+
+    const seq = ++search.seq;
+    setMessage('Searching…');
     try {
-        const response = await fetch(`/api/word-info?id=${wordId}`);
-        const data = await response.json();
-
+        const data = await postSearch({
+            query: `rel ${current.source_verse.reference}`,
+            corpora,
+            lemmas: selectedLemmas,
+        });
+        if (seq !== search.seq) return;
         if (data.error) {
-            document.getElementById('popup-word').textContent = 'Error';
-            document.getElementById('popup-gloss').textContent = data.error;
+            setMessage(`Error: ${data.error}`, true);
             return;
         }
-
-        // Word form and lemma
-        document.getElementById('popup-word').textContent = data.word;
-        document.getElementById('popup-gloss').textContent = data.gloss || '(no gloss available)';
-        document.getElementById('popup-lemma').textContent = `Lemma: ${data.lemma}`;
-
-        // Build parsing line
-        const parsingParts = [];
-        if (data.pos) parsingParts.push(capitalize(data.pos));
-        if (data.tense) parsingParts.push(capitalize(data.tense));
-        if (data.voice) parsingParts.push(capitalize(data.voice));
-        if (data.mood) parsingParts.push(capitalize(data.mood));
-        if (data.person) parsingParts.push(data.person + ' person');
-        if (data.case) parsingParts.push(capitalize(data.case));
-        if (data.number) parsingParts.push(capitalize(data.number));
-        if (data.gender) parsingParts.push(capitalize(data.gender));
-        document.getElementById('popup-parsing').textContent =
-            parsingParts.length ? parsingParts.join(' · ') : '(indeclinable)';
-
-        // Frequency
-        const bookLabel = data.book_abbrev || data.book_name || 'this book';
-        document.getElementById('popup-freq').innerHTML =
-            `<span title="Occurrences in ${data.book_name}">${data.book_count}× in ${bookLabel}</span>` +
-            `<span class="freq-divider">|</span>` +
-            `<span title="Occurrences in the entire Greek New Testament">${data.nt_count}× in NT</span>`;
-
-    } catch (err) {
-        document.getElementById('popup-word').textContent = 'Error';
-        document.getElementById('popup-gloss').textContent = 'Could not load word info.';
-    } finally {
-        popup.classList.remove('loading');
-        positionPopup(popup, event.currentTarget);
+        setMessage('');
+        search.relativeData = data;
+        displayRelativeResults(data);
+    } catch (error) {
+        console.error('Re-search error:', error);
+        if (seq === search.seq) setMessage('Could not reach the server. Try again.', true);
     }
 }
-
-function positionPopup(popup, targetEl) {
-    const rect = targetEl.getBoundingClientRect();
-    const popupW = 320;
-    popup.style.width = popupW + 'px';
-
-    // Horizontal: align with word, clamp to viewport
-    let left = rect.left;
-    if (left + popupW > window.innerWidth - 12) {
-        left = window.innerWidth - popupW - 12;
-    }
-    if (left < 8) left = 8;
-    popup.style.left = left + 'px';
-
-    // Vertical: prefer below, fall back to above
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const spaceAbove = rect.top;
-    if (spaceBelow >= 200 || spaceBelow >= spaceAbove) {
-        popup.style.top = (rect.bottom + 6) + 'px';
-        popup.style.transform = 'none';
-    } else {
-        popup.style.top = (rect.top - 6) + 'px';
-        popup.style.transform = 'translateY(-100%)';
-    }
-}
-
-function closeWordPopup() {
-    const popup = document.getElementById('word-popup');
-    popup.style.display = 'none';
-    popup.style.transform = 'none';
-    document.querySelectorAll('.greek-word.active-word').forEach(el => el.classList.remove('active-word'));
-    activeWordPopupId = null;
-}
-
-// Close popup when clicking outside it
-document.addEventListener('click', function(e) {
-    const popup = document.getElementById('word-popup');
-    if (popup && popup.style.display !== 'none') {
-        if (!popup.contains(e.target) && !e.target.classList.contains('greek-word')) {
-            closeWordPopup();
-        }
-    }
-});
-
-document.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape') closeWordPopup();
-});
 
 // ============================================================================
-// READING VIEW FUNCTIONALITY
+// BROWSE PANE
 // ============================================================================
 
-let currentReadingState = {
-    bookCode: null,
-    currentChapter: null,
-    corpus: 'NT',
-    displayMode: 'verse',
-    loadedChapters: new Set(),
-    isLoading: false,
-    hasMoreBefore: true,
-    hasMoreAfter: true
-};
+function setupBrowsePane() {
+    el('read-book').addEventListener('change', () => {
+        const bookCode = el('read-book').value;
+        if (!bookCode) return;
+        el('read-chapter').value = 1;
+        navigateBrowse(bookCode, 1, null, browse.corpus);
+    });
 
-async function loadReadingView() {
-    const bookCode = document.getElementById('read-book').value;
-    const chapter = parseInt(document.getElementById('read-chapter').value);
-    const corpus = document.querySelector('input[name="read-corpus"]:checked').value;
-    const displayMode = document.querySelector('input[name="display-mode"]:checked').value;
-    
-    if (!bookCode || !chapter) {
-        alert('Please select a book and enter a chapter number');
-        return;
-    }
-    
-    // Reset state for new reading
-    currentReadingState = {
-        bookCode: bookCode,
-        currentChapter: chapter,
-        corpus: corpus,
-        displayMode: displayMode,
-        loadedChapters: new Set(),
-        isLoading: false,
-        hasMoreBefore: true,
-        hasMoreAfter: true
+    const chapterInput = el('read-chapter');
+    const openTypedChapter = () => {
+        const bookCode = el('read-book').value;
+        const chapter = parseInt(chapterInput.value, 10);
+        if (bookCode && chapter > 0) navigateBrowse(bookCode, chapter, null, browse.corpus);
     };
-    
-    // Clear results and load initial chapter
-    const container = document.getElementById('results-container');
-    container.innerHTML = '<div class="loading-indicator">Loading...</div>';
-    
-    // Load the requested chapter with context
-    await loadChapters(chapter, true);
-    
-    // Setup infinite scroll
-    setupInfiniteScroll();
+    chapterInput.addEventListener('change', openTypedChapter);
+    chapterInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') openTypedChapter();
+    });
+
+    document.querySelectorAll('input[name="read-corpus"]').forEach(radio => {
+        radio.addEventListener('change', () => {
+            browse.corpus = radio.value;
+            populateBookSelect(browse.corpus);
+        });
+    });
+
+    document.querySelectorAll('input[name="display-mode"]').forEach(radio => {
+        radio.addEventListener('change', () => setDisplayMode(radio.value));
+    });
+
+    el('browse-body').addEventListener('scroll', handleBrowseScroll);
 }
 
-async function loadChapters(centerChapter, isInitial = false) {
-    if (currentReadingState.isLoading) return;
-    
-    currentReadingState.isLoading = true;
-    
+function syncBrowseControls(bookCode, chapter, corpus) {
+    const corpusRadio = document.querySelector(`input[name="read-corpus"][value="${corpus}"]`);
+    if (corpusRadio && !corpusRadio.checked) corpusRadio.checked = true;
+    if (browse.corpus !== corpus || el('read-book').options.length <= 1) {
+        browse.corpus = corpus;
+        populateBookSelect(corpus);
+    }
+    el('read-book').value = bookCode;
+    if (document.activeElement !== el('read-chapter')) el('read-chapter').value = chapter;
+}
+
+async function fetchChapters(bookCode, chapter, corpus, context) {
+    const response = await fetch('/api/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ book_code: bookCode, chapter, corpus, context }),
+    });
+    return response.json();
+}
+
+// Navigation the user asked for directly wins over a pending follow of the selected hit.
+function navigateBrowse(bookCode, chapter, verse = null, corpus = 'NT') {
+    clearTimeout(search.followTimer);
+    goToVerse(bookCode, chapter, verse, corpus);
+}
+
+// Move Browse to a chapter, and to a verse in it when verse is given.
+async function goToVerse(bookCode, chapter, verse = null, corpus = 'NT') {
+    syncBrowseControls(bookCode, chapter, corpus);
+
+    if (browse.bookCode === bookCode && browse.corpus === corpus && browse.chapters.has(chapter)) {
+        revealVerse(chapter, verse);
+        return;
+    }
+
+    const gen = ++browse.generation;
+    Object.assign(browse, {
+        bookCode,
+        corpus,
+        chapters: new Map(),
+        loadingAdjacent: false,
+        hasMoreBefore: true,
+        hasMoreAfter: true,
+        current: null,
+    });
+    const body = el('browse-body');
+    body.innerHTML = '<div class="loading-indicator">Loading…</div>';
+
+    let data;
     try {
-        const response = await fetch('/api/read', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                book_code: currentReadingState.bookCode,
-                chapter: centerChapter,
-                corpus: currentReadingState.corpus,
-                context: 1  // Load 1 chapter before and after
-            })
-        });
-        
-        const data = await response.json();
-        
-        if (data.error) {
-            showError(data.error);
-            return;
-        }
-        
-        if (isInitial) {
-            // Initial load - replace content
-            displayChapters(data.chapters, true);
-            
-            // Scroll to the requested chapter
-            setTimeout(() => {
-                const requestedChapterElem = document.querySelector(`[data-chapter="${centerChapter}"]`);
-                if (requestedChapterElem) {
-                    requestedChapterElem.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }
-            }, 100);
-        } else {
-            // Append or prepend to existing content
-            displayChapters(data.chapters, false);
-        }
-        
-        // Mark chapters as loaded
-        data.chapters.forEach(ch => {
-            currentReadingState.loadedChapters.add(ch.chapter);
-        });
-        
-        // Update bounds
-        if (data.chapters.length === 0 || (data.chapters[0] && data.chapters[0].chapter === 1)) {
-            currentReadingState.hasMoreBefore = false;
-        }
-        
+        data = await fetchChapters(bookCode, chapter, corpus, 1);
     } catch (error) {
         console.error('Error loading chapters:', error);
-        showError('Error loading text: ' + error.message);
-    } finally {
-        currentReadingState.isLoading = false;
+        if (gen === browse.generation) body.innerHTML = '<p class="pane-empty">Could not load the text. Try again.</p>';
+        return;
+    }
+    if (gen !== browse.generation) return;
+
+    if (data.error || !data.chapters.some(c => c.chapter === chapter)) {
+        body.innerHTML = `<p class="pane-empty">${escapeHtml(data.error || `Chapter ${chapter} is not in this book.`)}</p>`;
+        return;
+    }
+
+    data.chapters.forEach(ch => browse.chapters.set(ch.chapter, ch));
+    browse.hasMoreBefore = !browse.chapters.has(1);
+    browse.hasMoreAfter = browse.chapters.has(chapter + 1);
+    renderAllChapters();
+    revealVerse(chapter, verse);
+}
+
+function chapterHtml(ch) {
+    const paragraph = browse.displayMode === 'paragraph';
+    const ref = v => `${ch.book_abbrev} ${ch.chapter}:${v.verse}`;
+    let verses;
+
+    if (paragraph) {
+        verses = `<div class="paragraph-content">${ch.verses.map(v => `
+            <span class="verse-item" data-verse="${v.verse}" data-ref="${escapeHtml(ref(v))}"><sup class="verse-number">${v.verse}</sup><span class="verse-text">${tokensHtml(v.words)}</span></span>`).join(' ')}</div>`;
+    } else {
+        verses = ch.verses.map(v => `
+            <div class="verse-item" data-verse="${v.verse}" data-ref="${escapeHtml(ref(v))}">
+                <div class="verse-number">${v.verse}</div>
+                <div class="verse-text">${tokensHtml(v.words)}</div>
+            </div>`).join('');
+    }
+
+    return `
+        <div class="chapter-section${paragraph ? ' paragraph-mode' : ''}" data-chapter="${ch.chapter}">
+            <div class="chapter-header">${escapeHtml(ch.book_name)} ${ch.chapter}</div>
+            ${verses}
+        </div>`;
+}
+
+function renderAllChapters() {
+    const sorted = [...browse.chapters.values()].sort((a, b) => a.chapter - b.chapter);
+    el('browse-body').innerHTML = sorted.map(chapterHtml).join('');
+    markCurrentVerse();
+}
+
+function markCurrentVerse() {
+    const body = el('browse-body');
+    body.querySelectorAll('.verse-item.current').forEach(v => v.classList.remove('current'));
+    if (!browse.current || !browse.current.verse) return null;
+    const verseEl = body.querySelector(
+        `.chapter-section[data-chapter="${browse.current.chapter}"] .verse-item[data-verse="${browse.current.verse}"]`
+    );
+    if (verseEl) verseEl.classList.add('current');
+    return verseEl;
+}
+
+function revealVerse(chapter, verse) {
+    browse.current = { chapter, verse };
+    const body = el('browse-body');
+    const verseEl = markCurrentVerse();
+
+    if (isHidden(body)) {
+        browse.pendingReveal = true;
+        return;
+    }
+    browse.pendingReveal = false;
+
+    if (verseEl && verse > 1) {
+        verseEl.scrollIntoView({ block: 'center' });
+    } else {
+        const section = body.querySelector(`.chapter-section[data-chapter="${chapter}"]`);
+        if (section) body.scrollTop = section.offsetTop;
     }
 }
 
-function displayChapters(chapters, replace = false) {
-    const container = document.getElementById('results-container');
-    const displayMode = currentReadingState.displayMode || 'verse';
-    
-    if (replace) {
-        container.innerHTML = '';
+function setDisplayMode(mode) {
+    browse.displayMode = mode;
+    if (!browse.chapters.size) return;
+    const anchor = firstVisibleVerse();
+    renderAllChapters();
+    if (anchor) {
+        const verseEl = el('browse-body').querySelector(
+            `.chapter-section[data-chapter="${anchor.chapter}"] .verse-item[data-verse="${anchor.verse}"]`
+        );
+        if (verseEl) verseEl.scrollIntoView({ block: 'start' });
     }
-    
-    chapters.forEach(chapter => {
-        // Skip if already displayed
-        if (document.querySelector(`[data-chapter="${chapter.chapter}"]`)) {
+}
+
+function firstVisibleVerse() {
+    const body = el('browse-body');
+    const top = body.getBoundingClientRect().top;
+    for (const verseEl of body.querySelectorAll('.verse-item')) {
+        if (verseEl.getBoundingClientRect().bottom > top + 30) {
+            return {
+                chapter: Number(verseEl.closest('.chapter-section').dataset.chapter),
+                verse: Number(verseEl.dataset.verse),
+            };
+        }
+    }
+    return null;
+}
+
+function handleBrowseScroll() {
+    const body = el('browse-body');
+    if (!browse.chapters.size) return;
+    updateChapterField();
+    if (browse.loadingAdjacent) return;
+
+    const numbers = [...browse.chapters.keys()];
+    if (body.scrollTop < 300 && browse.hasMoreBefore) {
+        loadAdjacentChapter(Math.min(...numbers) - 1, 'before');
+    } else if (body.scrollTop + body.clientHeight > body.scrollHeight - 300 && browse.hasMoreAfter) {
+        loadAdjacentChapter(Math.max(...numbers) + 1, 'after');
+    }
+}
+
+function updateChapterField() {
+    const input = el('read-chapter');
+    if (document.activeElement === input) return;
+    const body = el('browse-body');
+    const top = body.getBoundingClientRect().top;
+    for (const section of body.querySelectorAll('.chapter-section')) {
+        if (section.getBoundingClientRect().bottom > top + 40) {
+            input.value = section.dataset.chapter;
             return;
         }
-        
-        const chapterDiv = document.createElement('div');
-        chapterDiv.className = 'chapter-section';
-        if (displayMode === 'paragraph') {
-            chapterDiv.classList.add('paragraph-mode');
-        }
-        chapterDiv.dataset.chapter = chapter.chapter;
-        
-        let html = `
-            <div class="chapter-header">
-                ${chapter.book_name} ${chapter.chapter}
-            </div>
-        `;
-        
-        if (displayMode === 'paragraph') {
-            // Paragraph mode: continuous text with superscript verse numbers
-            html += '<div class="paragraph-content">';
-            chapter.verses.forEach((verse, index) => {
-                const verseHtml = buildVerseHtml(verse.words);
-                html += `<span class="verse-item">`;
-                html += `<sup class="verse-number">${verse.verse}</sup>`;
-                html += `<span class="verse-text">${verseHtml}</span>`;
-                if (index < chapter.verses.length - 1) {
-                    html += ' ';
-                }
-                html += `</span>`;
-            });
-            html += '</div>';
-        } else {
-            // Verse-by-verse mode: traditional format
-            chapter.verses.forEach(verse => {
-                const verseHtml = buildVerseHtml(verse.words);
-                html += `
-                    <div class="verse-item">
-                        <div class="verse-number">${verse.verse}</div>
-                        <div class="verse-text">${verseHtml}</div>
-                    </div>
-                `;
-            });
-        }
-        
-        chapterDiv.innerHTML = html;
-        attachWordClickHandlers(chapterDiv);
-        
-        // Determine where to insert
-        if (replace || !container.firstChild) {
-            container.appendChild(chapterDiv);
-        } else {
-            // Insert in correct order
-            const existingChapters = Array.from(container.querySelectorAll('.chapter-section'));
-            const insertBefore = existingChapters.find(el => 
-                parseInt(el.dataset.chapter) > chapter.chapter
-            );
-            
-            if (insertBefore) {
-                container.insertBefore(chapterDiv, insertBefore);
-            } else {
-                container.appendChild(chapterDiv);
-            }
-        }
-    });
-}
-
-function setupInfiniteScroll() {
-    const container = document.getElementById('results-container');
-    
-    // Remove existing listener if any
-    container.removeEventListener('scroll', handleScroll);
-    
-    // Add new listener
-    container.addEventListener('scroll', handleScroll);
-}
-
-function handleScroll() {
-    const container = document.getElementById('results-container');
-    const scrollTop = container.scrollTop;
-    const scrollHeight = container.scrollHeight;
-    const clientHeight = container.clientHeight;
-    
-    // Load more when near top (scrolled up)
-    if (scrollTop < 300 && currentReadingState.hasMoreBefore && !currentReadingState.isLoading) {
-        const firstChapter = getFirstLoadedChapter();
-        if (firstChapter > 1) {
-            loadAdjacentChapter(firstChapter - 1, 'before');
-        }
-    }
-    
-    // Load more when near bottom (scrolled down)
-    if (scrollTop + clientHeight > scrollHeight - 300 && currentReadingState.hasMoreAfter && !currentReadingState.isLoading) {
-        const lastChapter = getLastLoadedChapter();
-        loadAdjacentChapter(lastChapter + 1, 'after');
     }
 }
 
-async function loadAdjacentChapter(chapterNum, direction) {
-    if (currentReadingState.loadedChapters.has(chapterNum)) return;
-    if (currentReadingState.isLoading) return;
-    
-    currentReadingState.isLoading = true;
-    
-    // Save current scroll position
-    const container = document.getElementById('results-container');
-    const scrollBefore = container.scrollHeight;
-    
+async function loadAdjacentChapter(chapter, direction) {
+    if (chapter < 1) {
+        browse.hasMoreBefore = false;
+        return;
+    }
+    const gen = browse.generation;
+    browse.loadingAdjacent = true;
+
     try {
-        const response = await fetch('/api/read', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                book_code: currentReadingState.bookCode,
-                chapter: chapterNum,
-                corpus: currentReadingState.corpus,
-                context: 0  // Just load this chapter
-            })
-        });
-        
-        const data = await response.json();
-        
-        if (data.error || data.chapters.length === 0) {
-            // No more chapters in this direction
-            if (direction === 'before') {
-                currentReadingState.hasMoreBefore = false;
-            } else {
-                currentReadingState.hasMoreAfter = false;
-            }
+        const data = await fetchChapters(browse.bookCode, chapter, browse.corpus, 0);
+        if (gen !== browse.generation) return;
+
+        const ch = data.chapters && data.chapters[0];
+        if (data.error || !ch) {
+            if (direction === 'before') browse.hasMoreBefore = false;
+            else browse.hasMoreAfter = false;
             return;
         }
-        
-        displayChapters(data.chapters, false);
-        currentReadingState.loadedChapters.add(chapterNum);
-        
-        // Restore scroll position when loading before
+
+        browse.chapters.set(ch.chapter, ch);
+        if (ch.chapter === 1) browse.hasMoreBefore = false;
+
+        const body = el('browse-body');
+        const template = document.createElement('template');
+        template.innerHTML = chapterHtml(ch).trim();
+        const section = template.content.firstElementChild;
+
         if (direction === 'before') {
-            const scrollAfter = container.scrollHeight;
-            container.scrollTop += (scrollAfter - scrollBefore);
+            const heightBefore = body.scrollHeight;
+            body.prepend(section);
+            body.scrollTop += body.scrollHeight - heightBefore;
+        } else {
+            body.append(section);
         }
-        
     } catch (error) {
         console.error('Error loading adjacent chapter:', error);
     } finally {
-        currentReadingState.isLoading = false;
+        if (gen === browse.generation) browse.loadingAdjacent = false;
     }
 }
 
-function getFirstLoadedChapter() {
-    const chapters = Array.from(currentReadingState.loadedChapters);
-    return Math.min(...chapters);
+// ============================================================================
+// ANALYSIS PANE
+// Hover shows a word after a short delay; click pins it; Freeze holds it.
+// ============================================================================
+
+function setupAnalysisPane() {
+    document.addEventListener('mouseover', e => {
+        const word = e.target.closest('.greek-word');
+        if (word) scheduleHover(word);
+    });
+    document.addEventListener('mouseout', e => {
+        const word = e.target.closest('.greek-word');
+        if (word && !word.contains(e.relatedTarget)) clearTimeout(analysis.hoverTimer);
+    });
+    document.addEventListener('click', e => {
+        const word = e.target.closest('.greek-word');
+        if (word) handleWordClick(word);
+    });
+    el('freeze-btn').addEventListener('click', toggleFreeze);
 }
 
-function getLastLoadedChapter() {
-    const chapters = Array.from(currentReadingState.loadedChapters);
-    return Math.max(...chapters);
+function refFor(wordEl) {
+    const holder = wordEl.closest('[data-ref]');
+    return holder ? holder.dataset.ref : null;
 }
 
-function handleDisplayModeChange(event) {
-    const newMode = event.target.value;
-    
-    // Only update if we have content loaded
-    if (currentReadingState.loadedChapters.size === 0) {
+function scheduleHover(wordEl) {
+    if (analysis.frozen || analysis.pinnedId) return;
+    const id = wordEl.dataset.wordId;
+    if (!id) return;
+    clearTimeout(analysis.hoverTimer);
+    analysis.hoverTimer = setTimeout(() => showWord(id, refFor(wordEl)), HOVER_DELAY_MS);
+}
+
+function handleWordClick(wordEl) {
+    clearTimeout(analysis.hoverTimer);
+    if (analysis.frozen) return;
+    const id = wordEl.dataset.wordId;
+    if (!id) return;
+
+    if (analysis.pinnedId === id) {
+        setPinned(null);
         return;
     }
-    
-    // Update state
-    currentReadingState.displayMode = newMode;
-    
-    // Get all chapter sections
-    const chapterSections = document.querySelectorAll('.chapter-section');
-    
-    chapterSections.forEach(section => {
-        const chapter = parseInt(section.dataset.chapter);
-        
-        // Toggle paragraph mode class
-        if (newMode === 'paragraph') {
-            section.classList.add('paragraph-mode');
-        } else {
-            section.classList.remove('paragraph-mode');
+    setPinned(id);
+    showWord(id, refFor(wordEl));
+}
+
+function setPinned(id) {
+    analysis.pinnedId = id;
+    document.querySelectorAll('.greek-word.pinned').forEach(w => w.classList.remove('pinned'));
+    if (id) {
+        document.querySelectorAll(`.greek-word[data-word-id="${id}"]`).forEach(w => w.classList.add('pinned'));
+    }
+    const shown = analysis.cache.get(analysis.shownId);
+    if (shown) renderAnalysis(shown, analysis.shownRef);
+}
+
+function toggleFreeze() {
+    analysis.frozen = !analysis.frozen;
+    el('freeze-btn').setAttribute('aria-pressed', String(analysis.frozen));
+    if (analysis.frozen) {
+        clearTimeout(analysis.hoverTimer);
+        analysis.requestSeq += 1;
+        el('analysis-body').classList.remove('loading');
+    } else if (analysis.pinnedId) {
+        setPinned(null);
+    }
+}
+
+async function showWord(id, ref) {
+    analysis.shownId = id;
+    analysis.shownRef = ref;
+    const seq = ++analysis.requestSeq;
+    const body = el('analysis-body');
+
+    let data = analysis.cache.get(id);
+    if (!data) {
+        body.classList.add('loading');
+        try {
+            const response = await fetch(`/api/word-info?id=${encodeURIComponent(id)}`);
+            data = await response.json();
+            if (!data.error) analysis.cache.set(id, data);
+        } catch (error) {
+            data = { error: 'Could not load word info.' };
         }
-        
-        // Get chapter data from the section
-        const bookName = section.querySelector('.chapter-header').textContent.trim().split(' ').slice(0, -1).join(' ');
-        const verses = [];
-        
-        if (newMode === 'verse') {
-            // Converting from paragraph to verse mode
-            const verseElements = section.querySelectorAll('.verse-item');
-            verseElements.forEach(elem => {
-                const verseNum = elem.querySelector('.verse-number').textContent.trim();
-                // Use innerHTML to preserve clickable greek-word spans
-                const verseHtml = elem.querySelector('.verse-text').innerHTML;
-                verses.push({ verse: verseNum, html: verseHtml });
-            });
-            
-            // Rebuild in verse mode
-            let html = section.querySelector('.chapter-header').outerHTML;
-            verses.forEach(verse => {
-                html += `
-                    <div class="verse-item">
-                        <div class="verse-number">${verse.verse}</div>
-                        <div class="verse-text">${verse.html}</div>
-                    </div>
-                `;
-            });
-            section.innerHTML = html;
-            
-        } else {
-            // Converting from verse to paragraph mode
-            const verseElements = section.querySelectorAll('.verse-item');
-            verseElements.forEach(elem => {
-                const verseNum = elem.querySelector('.verse-number').textContent.trim();
-                // Use innerHTML to preserve clickable greek-word spans
-                const verseHtml = elem.querySelector('.verse-text').innerHTML;
-                verses.push({ verse: verseNum, html: verseHtml });
-            });
-            
-            // Rebuild in paragraph mode
-            let html = section.querySelector('.chapter-header').outerHTML;
-            html += '<div class="paragraph-content">';
-            verses.forEach((verse, index) => {
-                html += `<span class="verse-item">`;
-                html += `<sup class="verse-number">${verse.verse}</sup>`;
-                html += `<span class="verse-text">${verse.html}</span>`;
-                if (index < verses.length - 1) {
-                    html += ' ';
-                }
-                html += `</span>`;
-            });
-            html += '</div>';
-            section.innerHTML = html;
-        }
-        
-        attachWordClickHandlers(section);
-    });
+        if (seq !== analysis.requestSeq) return;
+    }
+    renderAnalysis(data, ref);
+}
+
+function parsingText(data) {
+    const parts = [];
+    if (data.pos) parts.push(capitalize(data.pos));
+    if (data.tense) parts.push(capitalize(data.tense));
+    if (data.voice) parts.push(capitalize(data.voice));
+    if (data.mood) parts.push(capitalize(data.mood));
+    if (data.person) parts.push(data.person + ' person');
+    if (data.case) parts.push(capitalize(data.case));
+    if (data.number) parts.push(capitalize(data.number));
+    if (data.gender) parts.push(capitalize(data.gender));
+    return parts.length ? parts.join(' · ') : '(indeclinable)';
+}
+
+function renderAnalysis(data, ref) {
+    const body = el('analysis-body');
+    body.classList.remove('loading');
+
+    if (data.error) {
+        body.innerHTML = `<p class="pane-empty">${escapeHtml(data.error)}</p>`;
+        return;
+    }
+
+    const pinned = analysis.pinnedId !== null && analysis.pinnedId === analysis.shownId;
+    const bookLabel = data.book_abbrev || data.book_name || 'this book';
+
+    body.innerHTML = `
+        <div class="an-source">
+            <span>${escapeHtml(ref || data.book_name || '')}</span>
+            ${pinned ? '<span class="an-pinned" title="Click the word again to unpin">Pinned</span>' : ''}
+        </div>
+        <div class="an-word">${escapeHtml(data.word)}</div>
+        <div class="an-parse">
+            <span class="an-lemma">${escapeHtml(data.lemma)}</span><span class="an-code" title="MorphGNT morphology code">${escapeHtml(data.morph_code || '')}</span>
+            <div class="an-parsing">${escapeHtml(parsingText(data))}</div>
+        </div>
+        <div class="an-gloss">
+            <span class="an-label">Gloss</span>
+            ${escapeHtml(data.gloss || '(no gloss available)')}
+        </div>
+        <div class="an-freq">
+            <span title="Occurrences of this lemma in ${escapeHtml(data.book_name)}"><strong>${data.book_count}×</strong> in ${escapeHtml(bookLabel)}</span>
+            <span title="Occurrences of this lemma in the Greek New Testament"><strong>${data.nt_count}×</strong> in NT</span>
+        </div>`;
+
+    el('analysis-tab-word').textContent = data.word;
 }

@@ -1,8 +1,8 @@
 # OpenBible feature inventory
 
-Observed 28 Oct 2026 from the public app at [theopenbible.app](https://theopenbible.app/): the page, its styles, and the script the browser loads. This file describes what the app does. It is the companion to `spec.md`, which is the build plan for this repository. It is not a copy of OpenBible's texts, images, or lexicons.
+Observed 28 Oct 2026 from the public app at [theopenbible.app](https://theopenbible.app/): the page, its styles, and the script the browser loads. Rechecked 29 Oct 2026 against `sw.js`, `boot.js`, the main app bundle (`/a/app-*.js`), `workspace.css`, and `mobile.css`. This file describes what the app does. It is the companion to `spec.md`, which is the build plan for this repository. It is not a copy of OpenBible's texts, images, or lexicons.
 
-The app is a BibleWorks-style study desk in the browser. Three regions stay on screen together: Search, Browse, and Analysis. On a phone those same regions are tabs. A signed-in user can sync preferences. The shell can be installed and can cache reading offline.
+The app is a web build of BibleWorks 10 (its stored preferences are named `bw10.*` and its help pages are the BibleWorks help files). Three regions stay on screen together: Search, Browse, and Analysis. On a phone those same regions are tabs. A signed-in user can sync preferences. The shell can be installed and can cache reading offline.
 
 ## Command line
 
@@ -16,6 +16,25 @@ OpenBible has one command line, labeled "Enter search words or verse here." The 
 - A word or construction runs a search and fills the verse list under the field.
 - The up and down arrows step through Command Line history and verse history. History stores the search version that was active, and choosing an old entry can switch the search version back.
 - A favorite display set is recalled by typing `d` and its name.
+
+How the field decides what you typed, in order (from the app's command handler):
+
+1. Text that starts with `.` `/` `'` `;` `(` `~` or `=` is a search. These are the BibleWorks search prefixes: `.` all the words in a verse, `'` a phrase, `/` any of the words. `;` `(` and `~` start the other BibleWorks query forms, and `=` in front of a search forces the link search described below.
+2. A version id on its own (`BNT`, `KJV`) makes that the search version and adds it to the display versions.
+3. `limits <range>` sets the search limits.
+4. Anything else is tried as a reference in the search version (`Rom 8:28`). Browse moves there.
+5. A version id followed by a reference (`KJV Ps 23:1`) is read in that version's numbering and mapped to the search version's. The message line says what it mapped to.
+6. Otherwise the message line reads: "Not a search or a reference. Start a search with . / ' ; ( or ~, or type a reference like Rom 8:28."
+
+Keys in the field: Enter runs, Escape clears, up and down walk history. When the search version is Greek or Hebrew, letters typed on a Latin keyboard are turned into Greek or Hebrew as you type, and the placeholder changes to "Enter search words or verse here (type Greek with Latin letters)".
+
+## Verse list (search results)
+
+The list under the command line drives Browse. Selecting a hit moves Browse to that verse.
+
+- Up, Down, Page Up, Page Down, Home, and End move the selection, and Browse follows.
+- Space checks or unchecks the selected hit. Shift+Delete removes hits from the list.
+- Checked hits are what Copy and the verse-list tools act on.
 
 Three ways of using that field:
 
@@ -68,16 +87,37 @@ Browse is the reading pane.
 - Word tips follow the pointer. A tip can include the short English gloss. Hebrew and Greek morphology can be decoded in the tip.
 - Hovering a word can also drive the manuscript image (see Manuscripts). That link can be limited to Shift-hover.
 - Clicking a reference inside a lexicon or note sends that reference back to the command line.
+- Double-clicking a version label in Multiple versions makes that version the search version.
 - Paragraph marks and a verse map keep numbering aligned when a version does not match the Hebrew (WTT), Greek NT (GNT), LXX (LXT), or NRS scheme. The verse-map editor explains the correspondence and lets an entry be changed.
 
 ## Analysis
 
-Analysis follows the word under the pointer, or the word you clicked. **Freeze** keeps the current word while the pointer moves. A second Analysis window can be opened, and the tabs can wrap.
+Hover is the default. Analysis follows the word under the mouse in Browse (after a delay of about 60 ms) and clicking a word pins it, so it stays while the mouse moves on. **Freeze** holds the current word against both hover and click. On a touch screen, a tap shows the word and a second tap opens its menu. A second Analysis window can be opened, and the tabs can wrap.
 
-Tabs the app registers:
+Before any word is chosen, the tab reads: "Move the mouse over a word in the Browse Window to see its parsing and lexicon entry here. Click a word to keep it."
+
+The **Analysis** tab, the first and default tab, shows for the current word:
+
+1. A source line: the morphology source, or the version and reference.
+2. The word as it appears in the text.
+3. For each parsing: lemma, the morphology code (`@` plus code), and the code spelled out in words.
+4. Strong's numbers, when the version has them.
+5. The lexicon sections for that lemma (see Lexicons below), one block per enabled lexicon.
+
+An option hides very common words: above a frequency cutoff the tab says how often the lemma occurs instead of showing it.
+
+Tabs the app registers, in its order: Analysis, Notes, Editor, Resources, X-Refs, Context, Words, Stats, Browse, Use, Forms, Vs1, Vs2, Mss, Version Info, AGNT, UserLex, EPUB, Dictionary, Leningrad, CNTTS, SOLM. The ones described from their behavior:
 
 | Tab | What it shows |
 | --- | --- |
+| Analysis | Parsing and lexicon for the current word, as above. |
+| Context | The verse in its surrounding context. (From the tab and help-page name; contents not yet checked.) |
+| Words | Word-level information for the current verse. (Not yet checked.) |
+| Use | Where and how the current word is used. (Not yet checked.) |
+| Vs1, Vs2 | A single verse in other versions, kept beside Browse. |
+| Browse | A secondary Browse window inside the Analysis pane. |
+| Notes, Editor | Verse notes and the rich-text editor (see Other tools). |
+| UserLex, EPUB | The user lexicon and the EPUB reader, hosted as tabs. |
 | Forms | Every parsing of the form under the pointer, and every inflected form of the lemma, with counts. Sort by frequency, alphabet, or morphology code. Click an entry to search it. |
 | Resources | Resource Summary for the verse: which modules mention it. It can follow the pointer. |
 | Mss | Manuscript collation and the page image. Detailed below. |
@@ -235,15 +275,28 @@ These are real windows in the app, opened from Tools or Resources.
 
 ## The shell around the windows
 
+Each pane has a dark title bar with its own menu row, as on the live page:
+
+- Search: "Search Window", Assistant, Options ▾, Tools ▾, Copy ▾, and the search-version button (KJV by default).
+- Browse: "Browse Window", Options ▾, Multiple versions.
+- Analysis: "Analysis Window", Freeze, then the tab strip.
+
+Look, from the stylesheets and the theme code:
+
+- The style is a dense desktop application, not a web page: small UI text (15px UI, 13px small), thin borders, menus and dropdowns rather than large buttons.
+- Colors are a small set of tokens: `--chrome` (title bars and menus), `--chrome-ink`, `--bg` (pane background), `--ink` (text), `--panel` and `--line` (mixed from `--bg` and `--ink`), `--sel-bg` (selection), `--sel-strong` and `--focus` (accent), plus `--lemma`, `--ref`, `--link`, `--code`.
+- The optional BibleWorks color schemes fill those tokens with the classic BibleWorks look: chrome `#333333`, headings `#747474`, pane background `#cecece`, selection `#888585`, accent `#cc4411`. The default light and dark values are in `app.css`, which was not retrievable when this was checked.
+- Greek and Hebrew use SBL BibLit by default (SBL Greek and SBL Hebrew are options). Greek text is 20px, Hebrew 22px, Latin 17px.
+
 - Light, dark, or system theme, stored in preferences.
 - English and Spanish interface strings.
 - Layout: command line on top, Search on the left, Analysis on the right, or Analysis stacked under Browse. Splitters resize the panes.
 - Toolbar size from 17px to 60px, and an editor for which buttons appear.
 - Configuration manager: named layouts you can load.
 - Word history and verse history as their own windows, not only the arrows on the command line.
-- On a narrow screen, Search, Browse, and Analysis are tabs. Lists that sit beside a page collapse behind a button.
-- An account can sync preferences across devices. Until a change is synced, the status line says it is still on this device.
-- The page registers a service worker so the shell can load again offline.
+- On a phone, Search, Browse, and Analysis are tabs. The switch follows the device (a touch-first, coarse pointer), not only the window width. Touch targets are 44px. Lists that sit beside a page collapse behind a button.
+- An account can sync preferences across devices. The account line shows "saving…" while a change is pending, "offline: kept on this device" when there is no connection, and "synced" after.
+- The databases run in the browser. A Web Worker holds the SQLite connections, and the service worker answers every `/api/*` request by passing it to that worker. Search and reading therefore keep working offline once the data is cached.
 
 ## What this inventory leaves out
 

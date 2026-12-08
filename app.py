@@ -52,6 +52,20 @@ def get_verse_text(book_code: str, chapter: int, verse: int) -> str:
     return " ".join(words)
 
 
+def get_verse_tokens(conn, book_code: str, chapter: int, verse: int, corpus: str = None) -> List[Dict[str, Any]]:
+    """Get every token of a verse with its id, so the frontend can inspect each word."""
+    sql = """
+        SELECT id, word, lemma, pos, corpus FROM words
+        WHERE book_code = ? AND chapter = ? AND verse = ?
+    """
+    params = [book_code, chapter, verse]
+    if corpus:
+        sql += " AND corpus = ?"
+        params.append(corpus)
+    sql += " ORDER BY word_position"
+    return [dict(row) for row in conn.execute(sql, params).fetchall()]
+
+
 @app.route("/")
 def index():
     """Main page."""
@@ -63,7 +77,7 @@ def get_books():
     """Get list of all books."""
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT book_code, book_name, book_abbrev FROM books ORDER BY book_code")
+    cursor.execute("SELECT book_code, book_name, book_abbrev, corpus FROM books ORDER BY book_code")
     books = [dict(row) for row in cursor.fetchall()]
     conn.close()
     return jsonify(books)
@@ -278,13 +292,12 @@ def advanced_search():
                 result["verse"]
             )
             
-            # Add full verse text if we haven't seen this verse yet
+            # Add full verse text and tokens if we haven't seen this verse yet
             if verse_key not in seen_verses:
-                result["verse_text"] = get_verse_text(
-                    result["book_code"],
-                    result["chapter"],
-                    result["verse"]
-                )
+                tokens = get_verse_tokens(conn, *verse_key)
+                result["verse_text"] = " ".join(t["word"] for t in tokens)
+                result["verse_tokens"] = tokens
+                result["corpus"] = tokens[0]["corpus"] if tokens else None
                 seen_verses.add(verse_key)
             
             formatted_results.append(result)
@@ -374,7 +387,12 @@ def handle_relative_search(verse_reference, corpora, provided_lemmas=None, book_
         # Format results with references
         for result in results:
             result["reference"] = f"{result['book_name']} {result['chapter']}:{result['verse']}"
+        for result in results[:100]:
+            result["verse_tokens"] = get_verse_tokens(
+                conn, result["book_code"], result["chapter"], result["verse"], result["corpus"]
+            )
         
+        source_tokens = get_verse_tokens(conn, book_code, chapter, verse, source_corpus)
         conn.close()
         
         # Return results with source verse info and flag
@@ -383,6 +401,7 @@ def handle_relative_search(verse_reference, corpora, provided_lemmas=None, book_
             "source_verse": {
                 "reference": f"{book_name} {chapter}:{verse}",
                 "text": source_text,
+                "verse_tokens": source_tokens,
                 "book_code": book_code,
                 "chapter": chapter,
                 "verse": verse,
@@ -476,7 +495,11 @@ def handle_inference_search(verse_reference, corpora, book_codes=None):
         # Format results with references
         for result in results:
             result["reference"] = f"{result['book_name']} {result['chapter']}:{result['verse']}"
+            result["verse_tokens"] = get_verse_tokens(
+                conn, result["book_code"], result["chapter"], result["verse"], result["corpus"]
+            )
         
+        source_tokens = get_verse_tokens(conn, book_code, chapter, verse, source_corpus)
         conn.close()
         
         # Return results with source verse info and pattern
@@ -485,6 +508,7 @@ def handle_inference_search(verse_reference, corpora, book_codes=None):
             "source_verse": {
                 "reference": f"{book_name} {chapter}:{verse}",
                 "text": source_text,
+                "verse_tokens": source_tokens,
                 "words": source_words,  # Array of {word, pos} for highlighting
                 "book_code": book_code,
                 "chapter": chapter,
@@ -604,6 +628,36 @@ def relative_search():
 def search_help():
     """Get help documentation for advanced search syntax."""
     return jsonify(format_search_help())
+
+
+@app.route("/api/resolve-ref")
+def resolve_ref():
+    """
+    Resolve a typed reference ('Rom 8:28', '1 Cor 13') to a place in the text.
+    Expects query param: ?q=<reference>. Returns 404 when q is not a reference.
+    """
+    q = request.args.get("q", "").strip()
+    try:
+        book_code, chapter, verse = parse_verse_reference(q, allow_chapter_only=True)
+    except ValueError:
+        return jsonify({"error": "Not a reference"}), 404
+
+    conn = get_db()
+    row = conn.execute(
+        "SELECT corpus FROM words WHERE book_code = ? AND chapter = ? AND verse = ? LIMIT 1",
+        (book_code, chapter, verse)
+    ).fetchone()
+    conn.close()
+
+    if not row:
+        return jsonify({"error": f"{q} is not in the text", "parsed": True}), 404
+
+    return jsonify({
+        "book_code": book_code,
+        "chapter": chapter,
+        "verse": verse,
+        "corpus": row["corpus"],
+    })
 
 
 @app.route("/api/word-info")

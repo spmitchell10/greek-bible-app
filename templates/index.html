@@ -4,207 +4,212 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Greek New Testament Bible Study</title>
+    <link rel="preload" href="{{ url_for('static', filename='fonts/GentiumPlus-Regular.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <div class="container">
-        <header>
-            <h1>🕮 Greek New Testament Bible Study</h1>
-            <p class="subtitle">Advanced Linguistic Syntax Search</p>
-            <div class="stats" id="stats">
-                <span id="stat-words">Loading...</span>
-                <span id="stat-lemmas">-</span>
-                <span id="stat-books">-</span>
-            </div>
-        </header>
+    <div class="workspace" id="workspace" data-tab="browse">
+        <!-- Shown instead of three columns on narrow or touch-first screens -->
+        <nav class="workspace-tabs" role="tablist" aria-label="Workspace">
+            <button type="button" role="tab" class="workspace-tab" data-tab="search" aria-controls="pane-search" aria-selected="false">Search</button>
+            <button type="button" role="tab" class="workspace-tab" data-tab="browse" aria-controls="pane-browse" aria-selected="true">Browse</button>
+            <button type="button" role="tab" class="workspace-tab" data-tab="analysis" aria-controls="pane-analysis" aria-selected="false">Analysis<span class="workspace-tab-word" id="analysis-tab-word"></span></button>
+        </nav>
 
-        <main>
-            <div class="search-panel">
-                <!-- Reading View Controls -->
-                <div class="reading-view-section">
-                    <h2>📖 Read Greek Text</h2>
-                    <div class="form-group">
-                        <label for="read-book">Book</label>
-                        <select id="read-book" class="form-select">
-                            <option value="">Select a book...</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="read-chapter">Chapter</label>
-                        <input type="number" id="read-chapter" class="form-input" placeholder="Chapter #" min="1">
-                    </div>
-                    <div class="form-group">
-                        <label class="corpus-label">Corpus:</label>
-                        <div class="corpus-selection-inline">
-                            <label class="radio-label">
-                                <input type="radio" name="read-corpus" value="NT" checked>
-                                <span>NT</span>
+        <!-- ===================== SEARCH ===================== -->
+        <section class="pane pane-search" id="pane-search" aria-label="Search">
+            <header class="pane-bar">
+                <h2 class="pane-title">Search</h2>
+                <div class="pane-menu">
+                    <button type="button" class="menu-btn" id="show-help-btn" aria-expanded="false" aria-controls="search-help">Help</button>
+                    <div class="menu">
+                        <button type="button" class="menu-btn" id="options-btn" aria-expanded="false" aria-controls="options-menu" aria-haspopup="true">Options ▾</button>
+                        <div class="menu-dropdown" id="options-menu" hidden>
+                            <div class="menu-heading">Search in</div>
+                            <label class="menu-item">
+                                <input type="checkbox" id="corpus-nt" checked>
+                                <span>Greek New Testament</span>
                             </label>
-                            <label class="radio-label">
-                                <input type="radio" name="read-corpus" value="LXX">
-                                <span>LXX</span>
+                            <label class="menu-item">
+                                <input type="checkbox" id="corpus-lxx">
+                                <span>Septuagint (LXX)</span>
                             </label>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="corpus-label">Display:</label>
-                        <div class="corpus-selection-inline">
-                            <label class="radio-label">
-                                <input type="radio" name="display-mode" value="verse" checked>
-                                <span>Verse by Verse</span>
-                            </label>
-                            <label class="radio-label">
-                                <input type="radio" name="display-mode" value="paragraph">
-                                <span>Paragraph</span>
-                            </label>
-                        </div>
-                    </div>
-                    <button type="button" id="load-reading-btn" class="btn btn-primary btn-block">Load Text</button>
-                </div>
-                
-                <div class="divider-text">OR</div>
-                
-                <h2>Search</h2>
-                
-                <!-- Advanced Search Bar -->
-                <div class="advanced-search-section">
-                    <div class="form-group">
-                        <label for="advanced-search">Advanced Search</label>
-                        <input type="text" id="advanced-search" placeholder="e.g., *λόγος@Nsg or [Matt.] + [verb]@pAI3s" class="advanced-search-input">
-                        <button type="button" id="advanced-search-btn" class="btn btn-primary">Search</button>
-                        <button type="button" id="show-help-btn" class="btn btn-secondary">?</button>
-                    </div>
-                    <div class="corpus-selection">
-                        <label class="corpus-label">Search in:</label>
-                        <label class="checkbox-label">
-                            <input type="checkbox" id="corpus-nt" checked>
-                            <span>Greek New Testament</span>
-                        </label>
-                        <label class="checkbox-label">
-                            <input type="checkbox" id="corpus-lxx">
-                            <span>Septuagint (LXX)</span>
-                        </label>
-                    </div>
-                    <div id="search-help" class="search-help" style="display: none;">
-                        <h3>Search Syntax Help</h3>
-                        <div class="help-section">
-                            <h4>Basic Examples:</h4>
-                            <ul>
-                                <li><code>*λόγος@Nsg</code> - Search entire NT (*) for λόγος as Noun (N), singular (s), genitive (g)</li>
-                                <li><code>*εἰμί@VaAI3s</code> - Search for εἰμί as Verb (V), aorist (a), Active (A), Indicative (I), 3rd person (3), singular (s)</li>
-                                <li><code>*[article] & λόγος@Nsg</code> - Article followed by λόγος (noun, singular, genitive)</li>
-                                <li><code>*[article] & λόγος@Nsg W2</code> - Article within 2 words (W2) of λόγος</li>
-                                <li><code>[Matt.] + [verb]@pAI3s</code> - Search only in Matthew for present, active, indicative verbs</li>
-                                <li><code>[Matt., Mk, Lk] + [verb]@aAI3s</code> - Search in Matthew, Mark, and Luke for aorist verbs</li>
-                            </ul>
-                        </div>
-                        <div class="help-section">
-                            <h4>Morphology Codes:</h4>
-                            <div class="code-grid">
-                                <div><strong>Part of Speech:</strong> N=noun, V=verb, J=adjective, D=adverb, C=conjunction, P=preposition, R=pronoun, T=particle, I=interjection</div>
-                                <div><strong>Case:</strong> n=nominative, g=genitive, d=dative, a=accusative, v=vocative</div>
-                                <div><strong>Number:</strong> s=singular, p=plural</div>
-                                <div><strong>Gender:</strong> m=masculine, f=feminine, u=neuter</div>
-                                <div><strong>Tense:</strong> p=present, i=imperfect, f=future, a=aorist, r=perfect, l=pluperfect</div>
-                                <div><strong>Voice:</strong> A=active, M=middle, P=passive</div>
-                                <div><strong>Mood:</strong> I=indicative, S=subjunctive, O=optative, M=imperative, N=infinitive, p=participle</div>
-                                <div><strong>Person:</strong> 1=1st, 2=2nd, 3=3rd</div>
-                            </div>
-                        </div>
-                        <div class="help-section">
-                            <h4>Special Tokens:</h4>
-                            <p>[article], [noun], [verb], [adjective], [pronoun], [preposition], [conjunction], [particle], [adverb]</p>
-                        </div>
-                        <div class="help-section">
-                            <h4>Operators:</h4>
-                            <ul>
-                                <li><code>*</code> - Search entire New Testament</li>
-                                <li><code>[Book] +</code> - Search specific book(s) (e.g., [Matt.] or [Matt., Mk, Lk])</li>
-                                <li><code>@</code> - Specify morphology codes after a word</li>
-                                <li><code>&</code> - Join multiple search terms</li>
-                                <li><code>W#</code> - Words within # distance (e.g., W2 = within 2 words)</li>
-                                <li><code>*rel <verse ref></code> - Relative search (similar vocabulary) e.g., <code>*rel Rom. 8:1</code></li>
-                                <li><code>*inf <verse ref></code> - Inference search (similar syntax) e.g., <code>*inf Rom. 8:1</code></li>
-                            </ul>
-                        </div>
-                        <div class="help-section">
-                            <h4>Book Abbreviations:</h4>
-                            <p>Matt, Mark, Mk, Luke, Lk, John, Jn, Acts, Rom, 1Cor, 2Cor, Gal, Eph, Phil, Col, 1Thess, 2Thess, 1Tim, 2Tim, Titus, Phlm, Heb, Jas, 1Pet, 2Pet, 1John, 2John, 3John, Jude, Rev</p>
-                        </div>
-                        <div class="help-section">
-                            <h4>Relative Search (Similar Vocabulary):</h4>
-                            <p>Use <code>*rel</code> or <code>rel</code> followed by a verse reference to find verses with similar vocabulary (parallel passages).</p>
-                            <ul>
-                                <li><code>*rel Rom. 8:1</code> - Find verses with similar words to Romans 8:1</li>
-                                <li><code>rel John 3:16</code> - Find verses with similar words to John 3:16</li>
-                                <li><code>*rel Matt. 6:9</code> - Find parallels to the Lord's Prayer</li>
-                                <li>After searching, you can refine by selecting specific words to include</li>
-                                <li>Matching words are shown in <strong>bold</strong></li>
-                            </ul>
-                        </div>
-                        <div class="help-section">
-                            <h4>Inference Search (Similar Syntax):</h4>
-                            <p>Use <code>*inf</code> or <code>inf</code> followed by a verse reference to find verses with similar grammatical structure.</p>
-                            <ul>
-                                <li><code>*inf Rom. 8:1</code> - Find verses with similar syntax to Romans 8:1</li>
-                                <li><code>inf John 1:1</code> - Find verses with similar structure to John 1:1</li>
-                                <li><code>*inf Matt. 5:3</code> - Find verses structured like the first Beatitude</li>
-                                <li>Results show similarity percentage (0-100%)</li>
-                                <li>Words and patterns are <span style="background: rgba(52,152,219,0.25); padding: 2px 4px; border-radius: 3px;">color-coded</span> by part of speech</li>
-                                <li>Each POS has a unique color: nouns (blue), verbs (red), adjectives (green), etc.</li>
-                            </ul>
                         </div>
                     </div>
                 </div>
-                
+            </header>
+
+            <div class="command">
+                <input type="text" id="advanced-search" class="command-input"
+                       placeholder="Enter search words or verse here"
+                       aria-label="Search words or verse reference"
+                       aria-describedby="command-message"
+                       autocomplete="off" spellcheck="false" enterkeyhint="search">
+                <div id="command-message" class="command-message" role="status" aria-live="polite"></div>
+            </div>
+
+            <div class="search-scroll">
+                <div id="search-help" class="search-help" hidden>
+                    <div class="help-section">
+                        <h4>Go to a verse</h4>
+                        <ul>
+                            <li><code>Rom 8:28</code> - Move Browse to Romans 8:28</li>
+                            <li><code>1 Cor 13</code> - Open 1 Corinthians 13 at verse 1</li>
+                        </ul>
+                    </div>
+                    <div class="help-section">
+                        <h4>Basic Examples</h4>
+                        <ul>
+                            <li><code>*λόγος@Nsg</code> - Search entire NT (*) for λόγος as Noun (N), singular (s), genitive (g)</li>
+                            <li><code>*εἰμί@VaAI3s</code> - Search for εἰμί as Verb (V), aorist (a), Active (A), Indicative (I), 3rd person (3), singular (s)</li>
+                            <li><code>*[article] & λόγος@Nsg</code> - Article followed by λόγος (noun, singular, genitive)</li>
+                            <li><code>*[article] & λόγος@Nsg W2</code> - Article within 2 words (W2) of λόγος</li>
+                            <li><code>[Matt.] + [verb]@pAI3s</code> - Search only in Matthew for present, active, indicative verbs</li>
+                            <li><code>[Matt., Mk, Lk] + [verb]@aAI3s</code> - Search in Matthew, Mark, and Luke for aorist verbs</li>
+                        </ul>
+                    </div>
+                    <div class="help-section">
+                        <h4>Morphology Codes</h4>
+                        <div class="code-grid">
+                            <div><strong>Part of Speech:</strong> N=noun, V=verb, J=adjective, D=adverb, C=conjunction, P=preposition, R=pronoun, T=particle, I=interjection</div>
+                            <div><strong>Case:</strong> n=nominative, g=genitive, d=dative, a=accusative, v=vocative</div>
+                            <div><strong>Number:</strong> s=singular, p=plural</div>
+                            <div><strong>Gender:</strong> m=masculine, f=feminine, u=neuter</div>
+                            <div><strong>Tense:</strong> p=present, i=imperfect, f=future, a=aorist, r=perfect, l=pluperfect</div>
+                            <div><strong>Voice:</strong> A=active, M=middle, P=passive</div>
+                            <div><strong>Mood:</strong> I=indicative, S=subjunctive, O=optative, M=imperative, N=infinitive, p=participle</div>
+                            <div><strong>Person:</strong> 1=1st, 2=2nd, 3=3rd</div>
+                        </div>
+                    </div>
+                    <div class="help-section">
+                        <h4>Special Tokens</h4>
+                        <p>[article], [noun], [verb], [adjective], [pronoun], [preposition], [conjunction], [particle], [adverb]</p>
+                    </div>
+                    <div class="help-section">
+                        <h4>Operators</h4>
+                        <ul>
+                            <li><code>*</code> - Search entire New Testament</li>
+                            <li><code>[Book] +</code> - Search specific book(s) (e.g., [Matt.] or [Matt., Mk, Lk])</li>
+                            <li><code>@</code> - Specify morphology codes after a word</li>
+                            <li><code>&</code> - Join multiple search terms</li>
+                            <li><code>W#</code> - Words within # distance (e.g., W2 = within 2 words)</li>
+                            <li><code>*rel &lt;verse ref&gt;</code> - Relative search (similar vocabulary) e.g., <code>*rel Rom. 8:1</code></li>
+                            <li><code>*inf &lt;verse ref&gt;</code> - Inference search (similar syntax) e.g., <code>*inf Rom. 8:1</code></li>
+                        </ul>
+                    </div>
+                    <div class="help-section">
+                        <h4>Book Abbreviations</h4>
+                        <p>Matt, Mark, Mk, Luke, Lk, John, Jn, Acts, Rom, 1Cor, 2Cor, Gal, Eph, Phil, Col, 1Thess, 2Thess, 1Tim, 2Tim, Titus, Phlm, Heb, Jas, 1Pet, 2Pet, 1John, 2John, 3John, Jude, Rev</p>
+                    </div>
+                    <div class="help-section">
+                        <h4>Relative Search (Similar Vocabulary)</h4>
+                        <p>Use <code>*rel</code> or <code>rel</code> followed by a verse reference to find verses with similar vocabulary (parallel passages).</p>
+                        <ul>
+                            <li><code>*rel Rom. 8:1</code> - Find verses with similar words to Romans 8:1</li>
+                            <li><code>rel John 3:16</code> - Find verses with similar words to John 3:16</li>
+                            <li><code>*rel Matt. 6:9</code> - Find parallels to the Lord's Prayer</li>
+                            <li>After searching, you can refine by selecting specific words to include</li>
+                            <li>Matching words are shown in <strong>bold</strong></li>
+                        </ul>
+                    </div>
+                    <div class="help-section">
+                        <h4>Inference Search (Similar Syntax)</h4>
+                        <p>Use <code>*inf</code> or <code>inf</code> followed by a verse reference to find verses with similar grammatical structure.</p>
+                        <ul>
+                            <li><code>*inf Rom. 8:1</code> - Find verses with similar syntax to Romans 8:1</li>
+                            <li><code>inf John 1:1</code> - Find verses with similar structure to John 1:1</li>
+                            <li><code>*inf Matt. 5:3</code> - Find verses structured like the first Beatitude</li>
+                            <li>Results show similarity percentage (0-100%)</li>
+                            <li>Words are <span class="pos-noun">color-coded</span> by part of speech: nouns (blue), verbs (red), adjectives (green), etc.</li>
+                        </ul>
+                    </div>
+                    <div class="help-section">
+                        <h4>Keys</h4>
+                        <ul>
+                            <li>Command line: Enter runs, Escape clears, Up and Down step through earlier entries</li>
+                            <li>Results: Up, Down, Page Up, Page Down, Home, End move the selection, and Browse follows</li>
+                        </ul>
+                    </div>
+                </div>
+
                 <!-- Word Selection Panel (shown after relative search) -->
-                <div id="word-selection-panel" class="word-selection-panel" style="display: none;">
+                <div id="word-selection-panel" class="word-selection-panel" hidden>
                     <h4>Source Verse: <span id="source-verse-ref"></span></h4>
-                    <p class="source-verse-text" id="source-verse-text"></p>
-                    <div class="word-filters">
-                        <p class="filter-instruction">Select which words to include in the search:</p>
-                        <div class="word-checkboxes" id="word-checkboxes"></div>
-                        <div class="filter-actions">
-                            <button type="button" id="re-search-btn" class="btn btn-primary">Re-search with Selected Words</button>
-                            <button type="button" id="select-all-words-btn" class="btn btn-secondary">Select All</button>
-                            <button type="button" id="select-none-words-btn" class="btn btn-secondary">Clear All</button>
-                            <button type="button" id="select-important-words-btn" class="btn btn-secondary">Important Words Only</button>
-                        </div>
+                    <p class="source-verse-text greek" id="source-verse-text"></p>
+                    <p class="filter-instruction">Select which words to include in the search:</p>
+                    <div class="word-checkboxes" id="word-checkboxes"></div>
+                    <div class="filter-actions">
+                        <button type="button" id="re-search-btn" class="btn btn-primary">Re-search with Selected Words</button>
+                        <button type="button" id="select-all-words-btn" class="btn">Select All</button>
+                        <button type="button" id="select-none-words-btn" class="btn">Clear All</button>
+                        <button type="button" id="select-important-words-btn" class="btn">Important Words Only</button>
                     </div>
                 </div>
-            </div>
 
-            <div class="results-panel">
                 <div class="results-header">
-                    <h2>Results</h2>
                     <span id="results-count" class="results-count"></span>
                 </div>
-                
-                <div id="loading" class="loading" style="display: none;">
-                    <div class="spinner"></div>
-                    <p>Searching...</p>
+                <div id="results-container" class="results-list" tabindex="0" role="listbox" aria-label="Search results">
+                    <div class="search-intro">
+                        <p>Type a reference such as <code>Rom 8:28</code> to look it up, or a search:</p>
+                        <dl class="search-examples">
+                            <dt><code data-example>*λόγος@Nsg</code></dt><dd>λόγος as a genitive singular noun</dd>
+                            <dt><code data-example>*[article] & λόγος@Nsg W2</code></dt><dd>an article within 2 words of λόγος</dd>
+                            <dt><code data-example>[Matt.] + [verb]@pAI3s</code></dt><dd>present active indicative verbs in Matthew</dd>
+                            <dt><code data-example>*rel Rom. 8:1</code></dt><dd>verses with similar vocabulary</dd>
+                            <dt><code data-example>*inf John 1:1</code></dt><dd>verses with similar syntax</dd>
+                        </dl>
+                    </div>
                 </div>
-                
-                <div id="results-container" class="results-container"></div>
             </div>
-        </main>
+        </section>
 
-        <footer>
-            <p>Data from MorphGNT • Morphologically tagged Greek New Testament</p>
+        <!-- ===================== BROWSE ===================== -->
+        <section class="pane pane-browse" id="pane-browse" aria-label="Browse">
+            <header class="pane-bar">
+                <h2 class="pane-title">Browse</h2>
+            </header>
+            <div class="pane-toolbar">
+                <select id="read-book" class="bar-select" aria-label="Book">
+                    <option value="">Book…</option>
+                </select>
+                <input type="number" id="read-chapter" class="bar-input" aria-label="Chapter" placeholder="Ch" min="1">
+                <div class="bar-seg" role="radiogroup" aria-label="Corpus">
+                    <label><input type="radio" name="read-corpus" value="NT" checked><span>NT</span></label>
+                    <label><input type="radio" name="read-corpus" value="LXX"><span>LXX</span></label>
+                </div>
+                <div class="bar-seg" role="radiogroup" aria-label="Display">
+                    <label title="Verse by verse"><input type="radio" name="display-mode" value="verse" checked><span>Verse</span></label>
+                    <label><input type="radio" name="display-mode" value="paragraph"><span>Paragraph</span></label>
+                </div>
+            </div>
+            <div id="browse-body" class="pane-body browse-body">
+                <p class="pane-empty">Choose a book, or type a reference like Rom 8:28 in the Search pane.</p>
+            </div>
+        </section>
+
+        <!-- ===================== ANALYSIS ===================== -->
+        <section class="pane pane-analysis" id="pane-analysis" aria-label="Analysis">
+            <header class="pane-bar">
+                <h2 class="pane-title">Analysis</h2>
+                <div class="pane-menu">
+                    <button type="button" class="menu-btn" id="freeze-btn" aria-pressed="false" title="Hold the current word against hover and click">Freeze</button>
+                </div>
+            </header>
+            <div class="tab-strip" role="tablist" aria-label="Analysis tabs">
+                <button type="button" role="tab" class="tab" aria-selected="true" aria-controls="analysis-body">Analysis</button>
+            </div>
+            <div id="analysis-body" class="pane-body analysis-body" role="tabpanel" aria-live="polite">
+                <p class="pane-empty">Move the mouse over a word in the Browse pane to see its parsing here. Click a word to keep it.</p>
+            </div>
+        </section>
+
+        <footer class="status-bar">
+            <span>SBLGNT text and MorphGNT morphology (CC BY-SA)</span>
+            <span id="stat-words"></span>
+            <span id="stat-lemmas"></span>
+            <span id="stat-books"></span>
         </footer>
-    </div>
-
-    <!-- Word info popup (shown on click in reading view) -->
-    <div id="word-popup" class="word-popup" style="display: none;" role="dialog" aria-label="Word information">
-        <div class="word-popup-header">
-            <span class="word-popup-greek" id="popup-word"></span>
-            <button class="word-popup-close" id="word-popup-close" title="Close (Esc)" aria-label="Close">×</button>
-        </div>
-        <div class="word-popup-gloss" id="popup-gloss"></div>
-        <div class="word-popup-lemma" id="popup-lemma"></div>
-        <hr class="word-popup-divider">
-        <div class="word-popup-parsing" id="popup-parsing"></div>
-        <div class="word-popup-freq" id="popup-freq"></div>
     </div>
 
     <script src="{{ url_for('static', filename='script.js') }}"></script>

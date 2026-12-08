@@ -37,6 +37,9 @@ Thumbs.db
 # Node modules (if any)
 node_modules/
 
+# Reference material that may not be redistributed (e.g. licensed lexicons)
+*.pdf
+
 # Temporary files
 *.tmp
 temp/

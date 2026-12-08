@@ -41,7 +41,7 @@ BOOK_ABBREVIATIONS = {
     '1tim': '15', '1 tim': '15', '1timothy': '15', '1ti': '15',
     '2tim': '16', '2 tim': '16', '2timothy': '16', '2ti': '16',
     'titus': '17', 'tit': '17', 'ti': '17',
-    'philem': '18', 'philemon': '18', 'phm': '18',
+    'philem': '18', 'philemon': '18', 'phm': '18', 'phlm': '18',
     'heb': '19', 'hebrews': '19',
     'james': '20', 'jas': '20', 'jam': '20',
     '1pet': '21', '1 pet': '21', '1peter': '21', '1pe': '21',
@@ -54,16 +54,19 @@ BOOK_ABBREVIATIONS = {
 }
 
 
-def parse_verse_reference(ref: str) -> Tuple[str, int, int]:
+def parse_verse_reference(ref: str, allow_chapter_only: bool = False) -> Tuple[str, int, int]:
     """
     Parse a verse reference like 'Rom. 8:1' or 'Romans 8:1'
     Returns (book_code, chapter, verse)
+
+    With allow_chapter_only, 'Rom 8' is accepted and means verse 1.
     """
     # Remove periods and extra spaces
     ref = ref.replace('.', '').strip()
     
-    # Match patterns like "Rom 8:1" or "1 Cor 8:1"
-    match = re.match(r'^([123]?\s*[a-zA-Z]+)\s+(\d+):(\d+)$', ref)
+    # Match patterns like "Rom 8:1" or "1 Cor 8:1" (or "1 Cor 13" when chapter-only is allowed)
+    verse_part = r'(?::(\d+))?' if allow_chapter_only else r':(\d+)'
+    match = re.match(r'^([123]?\s*[a-zA-Z]+)\s+(\d+)' + verse_part + r'$', ref)
     if not match:
         raise ValueError(f"Invalid verse reference format: {ref}")
     
@@ -75,7 +78,7 @@ def parse_verse_reference(ref: str) -> Tuple[str, int, int]:
     if not book_code:
         raise ValueError(f"Unknown book: {book_str}")
     
-    return book_code, int(chapter_str), int(verse_str)
+    return book_code, int(chapter_str), int(verse_str) if verse_str else 1
 
 
 def get_verse_words(conn: sqlite3.Connection, book_code: str, chapter: int, verse: int) -> List[Dict[str, Any]]:
