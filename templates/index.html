@@ -105,6 +105,16 @@
                         </ul>
                     </div>
                     <div class="help-section">
+                        <h4>English Search (BSB)</h4>
+                        <ul>
+                            <li>Words in English letters search the BSB with the same forms: <code>.God love</code>, <code>'love of God</code>, <code>/grace peace</code></li>
+                            <li>Words alone, like <code>love</code> or <code>God love</code>, search as <code>.</code> does</li>
+                            <li>Whole words, any case: <code>God</code> finds "God’s" but not "godly". End a word with <code>*</code> for word beginnings: <code>lov*</code> finds love, loved, loving</li>
+                            <li><code>[John] + .God love</code> limits it to books</li>
+                            <li><code>@codes</code>, <code>[tokens]</code>, <code>*</code>, <code>&</code>, and <code>W#</code> work only with Greek words</li>
+                        </ul>
+                    </div>
+                    <div class="help-section">
                         <h4>Basic Examples</h4>
                         <ul>
                             <li><code>*λόγος@Nsg</code> - Search entire NT (*) for λόγος as Noun (N), singular (s), genitive (g)</li>
@@ -210,6 +220,7 @@
                             <dt><code data-example>.θεός ἀγάπη</code></dt><dd>verses with both words, in any order</dd>
                             <dt><code data-example>'ἐν ἀρχή</code></dt><dd>the words as a phrase</dd>
                             <dt><code data-example>/ἀγάπη ἐλπίς</code></dt><dd>verses with either word</dd>
+                            <dt><code data-example>.God love</code></dt><dd>the same search in the English (BSB)</dd>
                         </dl>
                     </div>
                 </template>

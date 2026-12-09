@@ -148,11 +148,18 @@ def create_version_tables(conn: sqlite3.Connection):
 
         CREATE INDEX IF NOT EXISTS idx_verse_map_canon
             ON verse_map(source_id, canon_book_code, canon_chapter, canon_verse);
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS version_fts USING fts5(
+            text,
+            content = 'version_verses',
+            content_rowid = 'rowid',
+            tokenize = 'unicode61 remove_diacritics 2'
+        );
     """)
 
 
 def populate_bsb(conn: sqlite3.Connection, rows: list):
-    """Replace the BSB's source row, verses, and verse map in one transaction."""
+    """Replace the BSB's source row, verses, and verse map, and rebuild the English search index, in one transaction."""
     sid = SOURCE["id"]
     with conn:
         conn.execute(
@@ -170,6 +177,8 @@ def populate_bsb(conn: sqlite3.Connection, rows: list):
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
             [(sid, *src, *canon) for src, canon in VERSE_MAP],
         )
+        # The index reads version_verses by rowid, which the delete and insert above renumber.
+        conn.execute("INSERT INTO version_fts(version_fts) VALUES ('rebuild')")
 
 
 def alignment_problems(conn: sqlite3.Connection) -> list:

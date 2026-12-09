@@ -8,13 +8,18 @@ import sqlite3
 from typing import List, Dict, Any
 from collections import defaultdict
 import os
-from query_parser import parse_query, execute_query, format_search_help
+import re
+from query_parser import parse_query, execute_query, format_search_help, english_fts_query, EnglishSearchError
 from relative_search import parse_verse_reference, get_verse_words, search_by_lemmas, get_verse_context
 from inference_search import get_verse_pattern, search_by_pattern
 from inference_search import get_verse_text as get_verse_text_with_corpus
 
 app = Flask(__name__)
 DATABASE = "greek_nt.db"
+
+ENGLISH_NEEDS_BSB = "English search needs the BSB. Run python import_bsb.py."
+ENGLISH_NT_ONLY = "English search covers the New Testament only."
+ENGLISH_LIMIT = 500
 
 
 def get_db():
@@ -312,7 +317,13 @@ def advanced_search():
     
     try:
         # Parse the query
-        query = parse_query(query_string)
+        try:
+            query = parse_query(query_string)
+        except EnglishSearchError as e:
+            return english_error(str(e))
+
+        if query.language == "en":
+            return handle_english_search(query, corpora, version)
         
         # Check if it's a relative search
         if query.is_relative_search:
@@ -369,6 +380,92 @@ def advanced_search():
             "count": 0,
             "error": str(e)
         }), 400
+
+
+def english_error(message):
+    """An English-search problem. is_english_search lets the client show it even for bare words."""
+    return jsonify({"results": [], "count": 0, "error": message, "is_english_search": True}), 400
+
+
+def marked_segments(marked: str) -> List[List[Any]]:
+    """Split FTS5 highlight() output, matches wrapped in \\x01 and \\x02, into [text, is_match] pairs."""
+    segments = []
+    for i, part in enumerate(re.split("[\x01\x02]", marked)):
+        if part:
+            segments.append([part, i % 2 == 1])
+    return segments
+
+
+def handle_english_search(query, corpora, version):
+    """
+    Search the English version through version_fts. One result per matching verse of that
+    version, placed at the canonical Greek verse it sits beside (through verse_map).
+    """
+    if "NT" not in corpora:
+        return english_error(ENGLISH_NT_ONLY)
+
+    conn = get_db()
+    try:
+        version = bible_source(conn, version)
+        if not version or not table_exists(conn, "version_fts"):
+            return english_error(ENGLISH_NEEDS_BSB)
+
+        book_filter = ""
+        params = [english_fts_query(query), version]
+        if query.book_codes:
+            book_filter = f"AND v.book_code IN ({','.join('?' * len(query.book_codes))})"
+            params.extend(query.book_codes)
+
+        try:
+            rows = conn.execute(f"""
+                SELECT v.book_code, v.chapter, v.verse, v.text,
+                       highlight(version_fts, 0, char(1), char(2)) AS marked,
+                       COALESCE(m.canon_book_code, v.book_code) AS canon_book,
+                       COALESCE(m.canon_chapter, v.chapter) AS canon_chapter,
+                       COALESCE(m.canon_verse, v.verse) AS canon_verse,
+                       b.book_abbrev
+                FROM version_fts
+                JOIN version_verses v ON v.rowid = version_fts.rowid
+                LEFT JOIN verse_map m
+                  ON m.source_id = v.source_id AND m.book_code = v.book_code
+                 AND m.chapter = v.chapter AND m.verse = v.verse
+                JOIN books b ON b.book_code = v.book_code AND b.corpus = 'NT'
+                WHERE version_fts MATCH ? AND v.source_id = ? {book_filter}
+                ORDER BY v.book_code, v.chapter, v.verse
+                LIMIT {ENGLISH_LIMIT + 1}
+            """, params).fetchall()
+        except sqlite3.OperationalError:
+            return english_error("Could not read that English search.")
+
+        results = []
+        for row in rows[:ENGLISH_LIMIT]:
+            tokens = get_verse_tokens(conn, row["canon_book"], row["canon_chapter"], row["canon_verse"], "NT")
+            results.append({
+                "reference": f"{row['book_abbrev']} {row['chapter']}:{row['verse']}",
+                "greek_reference": f"{row['book_abbrev']} {row['canon_chapter']}:{row['canon_verse']}",
+                "book_code": row["canon_book"],
+                "chapter": row["canon_chapter"],
+                "verse": row["canon_verse"],
+                "corpus": "NT",
+                "verse_tokens": tokens,
+                "english": [{
+                    "chapter": row["chapter"],
+                    "verse": row["verse"],
+                    "canon_verse": row["canon_verse"],
+                    "text": row["text"],
+                    "segments": marked_segments(row["marked"]),
+                }],
+            })
+    finally:
+        conn.close()
+
+    return jsonify({
+        "is_english_search": True,
+        "results": results,
+        "count": len(results),
+        "limited": len(rows) > ENGLISH_LIMIT,
+        "query": str(query),
+    })
 
 
 def handle_relative_search(verse_reference, corpora, provided_lemmas=None, book_codes=None, version=None):

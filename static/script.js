@@ -503,21 +503,27 @@ async function runSearch(query, { bare = false } = {}) {
     }
     if (seq !== search.seq) return;
 
+    // Bare words in Latin letters are an English search, so its messages and its
+    // empty results stand rather than becoming "not a search".
     if (bare) {
-        if (data.error || !data.count) {
+        if (!data.is_english_search && (data.error || !data.count)) {
             setMessage(NOT_A_COMMAND, true);
             return;
         }
-        remember(query);
+        if (!data.error) remember(query);
     }
 
     if (data.error) {
-        setMessage(`Error: ${data.error}`, true);
+        setMessage(data.is_english_search ? data.error : `Error: ${data.error}`, true);
         return;
     }
 
     setMessage('');
-    if (data.is_relative_search) {
+    if (data.is_english_search) {
+        el('word-selection-panel').hidden = true;
+        search.relativeData = null;
+        displayEnglishResults(data);
+    } else if (data.is_relative_search) {
         search.relativeData = data;
         displayWordSelectionPanel(data.source_verse);
         displayRelativeResults(data);
@@ -595,6 +601,38 @@ function displayResults(data) {
                 ? tokensHtml(group.tokens, t => (group.hitWords.has(t.word) ? 'hit' : ''))
                 : escapeHtml(group.verse_text)}</div>
             ${resultEnglishHtml(group.english, group.chapter, group.verse)}`,
+    })));
+}
+
+function englishMatchHtml(e) {
+    return e.segments.map(([text, hit]) => (hit
+        ? `<mark class="en-hit">${escapeHtml(text)}</mark>`
+        : escapeHtml(text))).join('');
+}
+
+// One hit per matching English verse, placed at the Greek verse it sits beside.
+function displayEnglishResults(data) {
+    setResultsCount(`${plural(data.count, 'verse')}${data.limited ? ' (limited)' : ''}`);
+
+    if (!data.count) {
+        renderNoResults('No verses found.');
+        return;
+    }
+
+    renderHits(data.results.map(result => ({
+        place: { book_code: result.book_code, chapter: result.chapter, verse: result.verse, corpus: 'NT', english: true },
+        reference: result.reference,
+        html: `
+            <div class="result-header">
+                <span class="result-reference">${escapeHtml(result.reference)}</span>
+                ${result.greek_reference !== result.reference
+                    ? `<span class="result-note">Greek ${escapeHtml(result.greek_reference)}</span>`
+                    : ''}
+            </div>
+            ${result.verse_tokens.length
+                ? `<div class="result-verse" data-ref="${escapeHtml(result.greek_reference)}">${tokensHtml(result.verse_tokens)}</div>`
+                : '<div class="result-meta">No Greek at this verse</div>'}
+            <div class="result-english is-match">${result.english.map(englishMatchHtml).join(' ')}</div>`,
     })));
 }
 
@@ -733,9 +771,21 @@ function selectHit(index, { scroll = true } = {}) {
 
     const place = search.hits[index];
     clearTimeout(search.followTimer);
-    search.followTimer = setTimeout(() => {
+    search.followTimer = setTimeout(async () => {
+        if (place.english) {
+            await showEnglishInBrowse();
+            if (search.hits[search.selected] !== place) return;
+        }
         goToVerse(place.book_code, place.chapter, place.verse, place.corpus || 'NT');
     }, BROWSE_FOLLOW_DELAY_MS);
+}
+
+// An English hit turns English on in Browse, so the matched verse is in view
+// even when it has no Greek beside it.
+async function showEnglishInBrowse() {
+    if (browse.version || !englishSource) return;
+    el('read-version').value = englishSource.id;
+    await setVersion(englishSource.id);
 }
 
 function visibleHitCount() {

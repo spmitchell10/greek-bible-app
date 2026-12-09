@@ -11,6 +11,9 @@ BibleWorks forms (words match by lemma; @codes keep this app's meaning):
 - .θεός ἀγάπη - Verses containing every word, in any order
 - 'ἐν ἀρχή - The words as an adjacent phrase (the same search as *ἐν & ἀρχή)
 - /θεός κύριος - Verses containing any of the words
+
+English (words in Latin letters search the English version through version_fts):
+- .God love, 'love of God, /grace peace, or plain words (as .); lov* matches word beginnings
 """
 
 import re
@@ -127,6 +130,19 @@ BIBLEWORKS_FORMS = {'.': 'all', "'": None, '/': 'any'}
 BIBLEWORKS_RESERVED = ';(~='
 BIBLEWORKS_UNSUPPORTED = 'That BibleWorks search form is not supported yet.'
 
+GREEK_LETTER = re.compile(r'[\u0370-\u03FF\u1F00-\u1FFF]')
+LATIN_LETTER = re.compile(r'[A-Za-z]')
+# Punctuation typed around English words, dropped before matching.
+ENGLISH_EDGE_PUNCTUATION = '.,:!?"“”‘’\'()'
+
+ENGLISH_GREEK_ONLY = 'Morphology codes and part-of-speech tokens work only on Greek words.'
+ENGLISH_NEEDS_FORM = "To search the English, start with . ' or /, or type the words alone."
+ENGLISH_MIXED = 'Use Greek words or English words in one search, not both.'
+
+
+class EnglishSearchError(ValueError):
+    """A query that uses English words in a way English search does not support."""
+
 
 class SearchTerm:
     """Represents a single search term in the query."""
@@ -206,6 +222,9 @@ class Query:
         self.terms: List[SearchTerm] = []
         self.proximity: Optional[int] = None  # For W# syntax
         self.match: Optional[str] = None  # None: terms in sequence; 'all' or 'any': anywhere in the verse
+        self.language: str = 'grc'  # 'en': english_words search the English version
+        self.english_form: Optional[str] = None  # 'all', 'phrase', or 'any'
+        self.english_words: List[str] = []
         self.whole_nt = False  # For * wildcard
         self.book_codes: List[str] = []  # For book filtering (e.g., ['01', '02'])
         self.is_relative_search: bool = False  # Flag for relative search
@@ -218,6 +237,8 @@ class Query:
             return f"Query(relative_search={self.relative_verse_ref})"
         if self.is_inference_search:
             return f"Query(inference_search={self.inference_verse_ref})"
+        if self.language == 'en':
+            return f"Query(english={self.english_words}, form={self.english_form}, books={self.book_codes})"
         if self.match:
             return f"Query(terms={self.terms}, match={self.match}, whole_nt={self.whole_nt}, books={self.book_codes})"
         return f"Query(terms={self.terms}, proximity={self.proximity}, whole_nt={self.whole_nt}, books={self.book_codes})"
@@ -252,10 +273,70 @@ def parse_bibleworks(query: Query, query_string: str) -> Query:
     if not words:
         raise ValueError(f"Type at least one word after {query_string[0]}")
 
+    greek, latin, greek_only = word_scripts(words)
+    if latin:
+        if greek:
+            raise EnglishSearchError(ENGLISH_MIXED)
+        if greek_only:
+            raise EnglishSearchError(ENGLISH_GREEK_ONLY)
+        form = {'.': 'all', "'": 'phrase', '/': 'any'}[query_string[0]]
+        return parse_english(query, form, words)
+
     query.match = BIBLEWORKS_FORMS[query_string[0]]
     query.whole_nt = not query.book_codes
     query.terms = [parse_term(word) for word in words]
     return query
+
+
+def word_scripts(words: List[str]) -> Tuple[bool, bool, bool]:
+    """
+    (any Greek words, any English words, any Greek-only syntax) for the words of a query.
+    [tokens] and @codes are Greek-only syntax and are not read as English words.
+    """
+    greek = latin = greek_only = False
+    for word in words:
+        if word.startswith('['):
+            greek_only = True
+            continue
+        base, at, _ = word.partition('@')
+        greek_only = greek_only or bool(at)
+        greek = greek or bool(GREEK_LETTER.search(base))
+        latin = latin or bool(LATIN_LETTER.search(base))
+    return greek, latin, greek_only
+
+
+def parse_english(query: Query, form: str, words: List[str]) -> Query:
+    """English words for version_fts: whole words, ignoring case, with an optional trailing *."""
+    cleaned = []
+    for word in words:
+        word = word.strip(ENGLISH_EDGE_PUNCTUATION)
+        if not word:
+            continue
+        if '*' in word[:-1] or not re.search(r'[A-Za-z0-9]', word):
+            raise EnglishSearchError(f'Put * only at the end of a word: {word}')
+        cleaned.append(word)
+    if not cleaned:
+        raise EnglishSearchError('Type at least one English word.')
+
+    query.language = 'en'
+    query.english_form = form
+    query.english_words = cleaned
+    query.whole_nt = not query.book_codes
+    return query
+
+
+def english_fts_query(query: Query) -> str:
+    """
+    The FTS5 MATCH expression for an English query. Each word becomes a quoted string,
+    so FTS5 operators typed by the user are not interpreted.
+    """
+    def term(word):
+        prefix = word.endswith('*')
+        text = word.rstrip('*').replace('"', '""')
+        return f'"{text}"' + ('*' if prefix else '')
+
+    joiner = {'all': ' AND ', 'any': ' OR ', 'phrase': ' + '}[query.english_form]
+    return joiner.join(term(w) for w in query.english_words)
 
 
 def parse_query(query_string: str) -> Query:
@@ -307,9 +388,27 @@ def parse_query(query_string: str) -> Query:
         query.is_inference_search = True
         query.inference_verse_ref = inf_match.group(1).strip()
         return query
+
+    # English words outside the BibleWorks forms: plain words search as . does.
+    # A bare *rel or *inf with no reference stays a (Greek) search, as before.
+    if not re.fullmatch(r'\*?\s*(rel|inf)', query_string, re.IGNORECASE):
+        star = query_string.startswith('*')
+        body = query_string[1:] if star else query_string
+        proximity = re.search(r'\s+W\d+\s*$', body, re.IGNORECASE)
+        if proximity:
+            body = body[:proximity.start()]
+        greek, latin, greek_only = word_scripts(re.split(r'[\s&]+', body.strip()))
+        if latin:
+            if greek:
+                raise EnglishSearchError(ENGLISH_MIXED)
+            if greek_only:
+                raise EnglishSearchError(ENGLISH_GREEK_ONLY)
+            if star or '&' in body or proximity:
+                raise EnglishSearchError(ENGLISH_NEEDS_FORM)
+            return parse_english(query, 'all', body.split())
     
     # Check for wildcard
-    elif query_string.startswith('*'):
+    if query_string.startswith('*'):
         query.whole_nt = True
         query_string = query_string[1:].strip()
     

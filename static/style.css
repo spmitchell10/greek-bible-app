@@ -668,7 +668,8 @@ button, input, select {
     font-weight: 600;
 }
 
-.result-score {
+.result-score,
+.result-note {
     color: color-mix(in srgb, var(--ink) 65%, var(--bg));
 }
 
@@ -686,8 +687,15 @@ button, input, select {
     color: color-mix(in srgb, var(--ink) 85%, var(--bg));
 }
 
-.workspace.show-english .result-english {
+.workspace.show-english .result-english,
+.result-english.is-match {
     display: block;
+}
+
+.en-hit {
+    background: transparent;
+    color: var(--sel-strong);
+    font-weight: 700;
 }
 
 .result-meta {

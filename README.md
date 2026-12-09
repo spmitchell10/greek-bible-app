@@ -7,6 +7,7 @@ A web-based application for studying the Greek New Testament with advanced lingu
 - **Complete Greek New Testament**: Full text of the Greek NT (Nestle-Aland/UBS text)
 - **Reading View**: Read the Greek NT by book and chapter with infinite scroll and verse/paragraph display modes
 - **English Beside the Greek**: Show the Berean Standard Bible (public domain) next to the Greek in Browse and under each search hit
+- **English Search**: Search the BSB with the same command-line forms as the Greek (`.God love`, `'love of God`, `/grace peace`)
 - **Advanced Morphological Search**: Search and filter based on:
   - Part of speech (verb, noun, adjective, etc.)
   - Morphological features (case, number, gender, tense, voice, mood, person)
@@ -90,6 +91,26 @@ Three BibleWorks command-line forms work alongside the syntax above. Separate th
 - A word may carry `@codes` with this app's meaning, not BibleWorks morphology codes: `.θεός@Ngs ἀγάπη` finds verses with θεός in the genitive singular and ἀγάπη in any form. Special tokens work too: `'[article] λόγος@Nsg`.
 - `[Book] +` limits a form to books, as it does other searches: `[John] + .θεός ἀγάπη`.
 - The other BibleWorks forms, which start with or contain `;`, `(`, `~`, or `=`, show "That BibleWorks search form is not supported yet."
+
+## English Search (BSB)
+
+Words in English (Latin) letters search the Berean Standard Bible instead of the Greek, with the same forms:
+
+| Input | Finds |
+| --- | --- |
+| `.God love` | Verses containing every word, in any order and at any distance |
+| `'love of God` | The words as an adjacent phrase |
+| `/grace peace` | Verses containing any of the words |
+| `love` or `God love` | Words alone search as `.` does |
+| `lov*` | Words that begin with "lov": love, loved, loves, loving |
+| `[John] + .God love` | Any of the above, limited to books |
+
+- Words match whole, ignoring case. `God` finds "God" and "God’s" but not "godly"; `god*` finds "godly".
+- There is no stemming: `love` does not find "loved". Use `love*` or `lov*`.
+- Punctuation is ignored, so `'love of God` matches "the love of God, and".
+- Each hit shows its BSB reference, the Greek verse it sits beside, and the English with the matched words highlighted. The count is in verses, up to 500. Selecting a hit moves Browse there and turns on the English column.
+- `@codes`, special tokens such as `[noun]`, `*`, `&`, and `W#` work only with Greek words. A search that mixes Greek and English words, or uses those with English words, shows a message saying so.
+- English search covers the New Testament, which is what the BSB import contains.
 
 ## Morphology Code Reference
 

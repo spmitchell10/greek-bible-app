@@ -393,6 +393,8 @@ Out of scope until a later change to this spec:
 - `&`, `W#`, `*rel`, and `*inf` with English words.
 - Searching Greek and English in one query.
 
+Implementation notes: landed on 9 Dec 2026. Every check above passed. Of the 57 Greek queries compared before and after (those in `documents/SEARCH_SYNTAX.md` plus the phase 1b checks), only the two format placeholders `[Matt.] + query` and `[Matt., Mk, Lk] + query` changed: "query" is an English word, so they now search the English (0 verses) instead of the Greek (0 words). A bare `*rel` or `*inf` with no reference stays a Greek search, as before.
+
 ### Phase 3 — Lexicon article
 
 Effort: 3–6 weeks.
