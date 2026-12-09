@@ -8,15 +8,19 @@ const HISTORY_KEY = 'commandHistory';
 const HISTORY_MAX = 100;
 const THEME_KEY = 'theme';
 const VERSION_KEY = 'browseVersion';
+const TEXT_SCALE_KEY = 'textScale';
+const TEXT_SCALES = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.75, 2];
 const DARK_SCHEME = window.matchMedia('(prefers-color-scheme: dark)');
 
 const SEARCH_PREFIX = /^(\*|\[|(rel|inf)\s)/i;
-const BIBLEWORKS_PREFIX = /^[.'\/;(~=]/;
+const BIBLEWORKS_PREFIX = /^[.'\/]/;
+const BIBLEWORKS_RESERVED = /[;(~=]/;
 const NOT_A_COMMAND = "Not a search or a reference. Start a search with * . ' or /, or type a reference like Rom 8:28.";
 const BIBLEWORKS_UNSUPPORTED = 'That BibleWorks search form is not supported yet.';
 
 let books = [];
 let themeChoice = 'system';   // 'system' | 'light' | 'dark'
+let textScale = 1;            // one of TEXT_SCALES
 let englishSource = null;     // the English Bible from /api/sources, once imported
 
 const search = {
@@ -60,6 +64,7 @@ const analysis = {
 
 document.addEventListener('DOMContentLoaded', () => {
     setupTheme();
+    setupTextSize();
     loadStats();
     loadBooks();
     loadSources();
@@ -231,6 +236,50 @@ function applyTheme() {
 }
 
 // ============================================================================
+// TEXT SIZE (Options menu): scales the Greek and English text; saved.
+// ============================================================================
+
+function setupTextSize() {
+    try {
+        const saved = parseFloat(localStorage.getItem(TEXT_SCALE_KEY));
+        if (TEXT_SCALES.includes(saved)) textScale = saved;
+    } catch {
+        // No storage: stay at 100%.
+    }
+
+    el('text-smaller').addEventListener('click', () => stepTextSize(-1));
+    el('text-larger').addEventListener('click', () => stepTextSize(1));
+    el('text-size-reset').addEventListener('click', () => setTextSize(1));
+    applyTextSize();
+}
+
+function stepTextSize(direction) {
+    const i = TEXT_SCALES.indexOf(textScale) + direction;
+    if (i >= 0 && i < TEXT_SCALES.length) setTextSize(TEXT_SCALES[i]);
+}
+
+function setTextSize(scale) {
+    textScale = scale;
+    try {
+        if (scale === 1) localStorage.removeItem(TEXT_SCALE_KEY);
+        else localStorage.setItem(TEXT_SCALE_KEY, String(scale));
+    } catch {
+        // The size still applies for this session.
+    }
+    keepingBrowsePlace(applyTextSize);
+}
+
+function applyTextSize() {
+    document.documentElement.style.setProperty('--text-scale', String(textScale));
+    const percent = `${Math.round(textScale * 100)}%`;
+    const reset = el('text-size-reset');
+    reset.textContent = percent;
+    reset.setAttribute('aria-label', `Text size ${percent}. Reset to 100%`);
+    el('text-smaller').disabled = textScale === TEXT_SCALES[0];
+    el('text-larger').disabled = textScale === TEXT_SCALES[TEXT_SCALES.length - 1];
+}
+
+// ============================================================================
 // WORKSPACE TABS (narrow or touch-first screens)
 // ============================================================================
 
@@ -382,8 +431,14 @@ async function runCommand(raw) {
         return;
     }
 
-    if (BIBLEWORKS_PREFIX.test(text)) {
+    if (BIBLEWORKS_RESERVED.test(text[0]) || (BIBLEWORKS_PREFIX.test(text) && BIBLEWORKS_RESERVED.test(text))) {
         setMessage(BIBLEWORKS_UNSUPPORTED, true);
+        return;
+    }
+
+    if (BIBLEWORKS_PREFIX.test(text)) {
+        remember(text);
+        await runSearch(text);
         return;
     }
 
@@ -1044,8 +1099,13 @@ function setDisplayMode(mode) {
 }
 
 function rerenderKeepingPlace() {
-    const anchor = firstVisibleVerse();
-    renderAllChapters();
+    keepingBrowsePlace(renderAllChapters);
+}
+
+// Run change(), then scroll Browse back to the verse that was at the top.
+function keepingBrowsePlace(change) {
+    const anchor = browse.chapters.size ? firstVisibleVerse() : null;
+    change();
     if (anchor) {
         const verseEl = el('browse-body').querySelector(
             `.chapter-section[data-chapter="${anchor.chapter}"] .verse-item[data-verse="${anchor.verse}"]`

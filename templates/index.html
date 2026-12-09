@@ -12,6 +12,10 @@
             var dark = saved === 'dark' ||
                 (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
             document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+
+            var scale = null;
+            try { scale = parseFloat(localStorage.getItem('textScale')); } catch (e) {}
+            if (scale > 0) document.documentElement.style.setProperty('--text-scale', scale);
         })();
     </script>
     <link rel="preload" href="{{ url_for('static', filename='fonts/GentiumPlus-Regular.woff2') }}" as="font" type="font/woff2" crossorigin>
@@ -59,6 +63,13 @@
                                 <input type="radio" name="theme" value="dark">
                                 <span>Dark</span>
                             </label>
+                            <div class="menu-separator" role="separator"></div>
+                            <div class="menu-heading" id="text-size-heading">Text size (Greek and English)</div>
+                            <div class="menu-stepper" role="group" aria-labelledby="text-size-heading">
+                                <button type="button" class="step-btn" id="text-smaller" aria-label="Smaller text">A−</button>
+                                <button type="button" class="step-btn step-value" id="text-size-reset" title="Back to 100%">100%</button>
+                                <button type="button" class="step-btn" id="text-larger" aria-label="Larger text">A+</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -80,6 +91,17 @@
                         <ul>
                             <li><code>Rom 8:28</code> - Move Browse to Romans 8:28</li>
                             <li><code>1 Cor 13</code> - Open 1 Corinthians 13 at verse 1</li>
+                        </ul>
+                    </div>
+                    <div class="help-section">
+                        <h4>BibleWorks Forms</h4>
+                        <ul>
+                            <li><code>.θεός ἀγάπη</code> - Verses containing every word, in any order and at any distance</li>
+                            <li><code>'ἐν ἀρχή</code> - The words as an adjacent phrase (the same search as <code>*ἐν & ἀρχή</code>)</li>
+                            <li><code>/θεός κύριος</code> - Verses containing any of the words</li>
+                            <li>Words match by lemma, and <code>@codes</code> work as in <code>*</code> searches: <code>.θεός@Ngs ἀγάπη</code></li>
+                            <li>Limit to books with <code>[Book] +</code>: <code>[John] + .θεός ἀγάπη</code></li>
+                            <li>The other BibleWorks forms (<code>;</code> <code>(</code> <code>~</code> <code>=</code>) are not supported yet</li>
                         </ul>
                     </div>
                     <div class="help-section">
@@ -185,6 +207,9 @@
                             <dt><code data-example>[Matt.] + [verb]@pAI3s</code></dt><dd>present active indicative verbs in Matthew</dd>
                             <dt><code data-example>*rel Rom. 8:1</code></dt><dd>verses with similar vocabulary</dd>
                             <dt><code data-example>*inf John 1:1</code></dt><dd>verses with similar syntax</dd>
+                            <dt><code data-example>.θεός ἀγάπη</code></dt><dd>verses with both words, in any order</dd>
+                            <dt><code data-example>'ἐν ἀρχή</code></dt><dd>the words as a phrase</dd>
+                            <dt><code data-example>/ἀγάπη ἐλπίς</code></dt><dd>verses with either word</dd>
                         </dl>
                     </div>
                 </template>

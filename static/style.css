@@ -41,8 +41,11 @@
     --font-ui: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
     --font-code: Consolas, 'SF Mono', Menlo, monospace;
 
-    --fs-greek: 20px;
-    --fs-english: 17px;
+    /* Text size in Options scales the reading text; it is set on <html> before first paint. */
+    --text-scale: 1;
+    --fs-greek: calc(20px * var(--text-scale));
+    --fs-english: calc(17px * var(--text-scale));
+    --fs-command: 17px;
     --fs-ui: 15px;
     --fs-small: 13px;
 
@@ -214,6 +217,7 @@ button, input, select {
     .bar-seg label,
     .btn,
     .menu-item,
+    .step-btn,
     .result-item {
         min-height: var(--touch);
     }
@@ -329,6 +333,35 @@ button, input, select {
 
 .menu-item input {
     accent-color: var(--sel-strong);
+}
+
+.menu-stepper {
+    display: flex;
+    gap: 4px;
+    padding: 2px 10px 4px;
+}
+
+.step-btn {
+    min-width: 36px;
+    height: var(--row);
+    padding: 0 6px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    cursor: pointer;
+}
+
+.step-btn:hover:not(:disabled) {
+    background: var(--sel-bg);
+}
+
+.step-btn:disabled {
+    color: color-mix(in srgb, var(--ink) 35%, var(--bg));
+    cursor: default;
+}
+
+.step-value {
+    flex: 1;
+    font-variant-numeric: tabular-nums;
 }
 
 /* Row under a title bar: Browse selectors */
@@ -482,7 +515,7 @@ button, input, select {
     border-radius: 3px;
     background: var(--bg);
     font-family: var(--font-greek);
-    font-size: var(--fs-english);
+    font-size: var(--fs-command);
 }
 
 .command-input:focus {

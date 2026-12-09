@@ -81,7 +81,7 @@ The target is OpenBible's desktop-application look, written as this repository's
 Pane chrome:
 
 - Each pane has a dark title bar with a menu row, as OpenBible does. The title is on the left and its menu items are on the right. Rows under a title bar use `--panel`:
-  - Search: "Search", then Clear, Help (the existing `?` panel), and Options. Options holds the corpus checkboxes and the theme (System, Light, Dark). Copy and Tools stay out until there is something behind them.
+  - Search: "Search", then Clear, Help (the existing `?` panel), and Options. Options holds the corpus checkboxes, the theme (System, Light, Dark), and a text size control that scales the Greek and English text together from 80% to 200%, saved in `localStorage`. Copy and Tools stay out until there is something behind them.
   - Browse: "Browse" in the title bar. The book, chapter, and corpus selectors and the verse/paragraph control sit in a row under it, where OpenBible puts its version, book, chapter, and verse selectors. Phase 2 adds the version control to that row.
   - Analysis: "Analysis", then Freeze, in the title bar. The tab strip is a row under it; the selected tab takes the pane background.
 - The command line sits at the top of the Search pane, full pane width inside a small margin, with the placeholder "Enter search words or verse here". A one-line message area sits under it for errors and notices. Before the first search, the results area shows a reference and a few example searches, as OpenBible does.

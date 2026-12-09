@@ -6,6 +6,11 @@ Syntax Examples:
 - *εἰμί@vaAi3s - Search for εἰμί as verb, aorist, active, indicative, 3rd person, singular
 - *[article] & λόγος@nsg - Article followed by λόγος (noun, singular, genitive)
 - *[article] & λόγος@nsg W2 - Article within 2 words of λόγος
+
+BibleWorks forms (words match by lemma; @codes keep this app's meaning):
+- .θεός ἀγάπη - Verses containing every word, in any order
+- 'ἐν ἀρχή - The words as an adjacent phrase (the same search as *ἐν & ἀρχή)
+- /θεός κύριος - Verses containing any of the words
 """
 
 import re
@@ -116,6 +121,12 @@ SPECIAL_TOKENS = {
     '[adverb]': {'pos': 'adverb'},
 }
 
+# BibleWorks search forms, by their first character. None is the adjacent
+# sequence that & already searches for.
+BIBLEWORKS_FORMS = {'.': 'all', "'": None, '/': 'any'}
+BIBLEWORKS_RESERVED = ';(~='
+BIBLEWORKS_UNSUPPORTED = 'That BibleWorks search form is not supported yet.'
+
 
 class SearchTerm:
     """Represents a single search term in the query."""
@@ -194,6 +205,7 @@ class Query:
     def __init__(self):
         self.terms: List[SearchTerm] = []
         self.proximity: Optional[int] = None  # For W# syntax
+        self.match: Optional[str] = None  # None: terms in sequence; 'all' or 'any': anywhere in the verse
         self.whole_nt = False  # For * wildcard
         self.book_codes: List[str] = []  # For book filtering (e.g., ['01', '02'])
         self.is_relative_search: bool = False  # Flag for relative search
@@ -206,7 +218,44 @@ class Query:
             return f"Query(relative_search={self.relative_verse_ref})"
         if self.is_inference_search:
             return f"Query(inference_search={self.inference_verse_ref})"
+        if self.match:
+            return f"Query(terms={self.terms}, match={self.match}, whole_nt={self.whole_nt}, books={self.book_codes})"
         return f"Query(terms={self.terms}, proximity={self.proximity}, whole_nt={self.whole_nt}, books={self.book_codes})"
+
+
+def parse_term(term_str: str) -> SearchTerm:
+    """Parse one term: a lemma or [token], with optional @codes."""
+    special_token_match = re.match(r'\[(\w+)\](?:@(.+))?', term_str)
+    if special_token_match:
+        token = f"[{special_token_match.group(1)}]"
+        codes = special_token_match.group(2) if special_token_match.group(2) else ""
+        return SearchTerm(special_token=token, morph_codes=codes)
+
+    if '@' in term_str:
+        parts = term_str.split('@', 1)
+        lemma = parts[0].strip()
+        codes = parts[1].strip() if len(parts) > 1 else ""
+        return SearchTerm(lemma=lemma, morph_codes=codes)
+
+    return SearchTerm(lemma=term_str.strip())
+
+
+def parse_bibleworks(query: Query, query_string: str) -> Query:
+    """
+    Parse a BibleWorks form (.w1 w2, 'w1 w2, /w1 w2) into query, which may already
+    carry book codes. Words are separated by spaces.
+    """
+    if query_string[0] not in BIBLEWORKS_FORMS or any(c in query_string for c in BIBLEWORKS_RESERVED):
+        raise ValueError(BIBLEWORKS_UNSUPPORTED)
+
+    words = query_string[1:].split()
+    if not words:
+        raise ValueError(f"Type at least one word after {query_string[0]}")
+
+    query.match = BIBLEWORKS_FORMS[query_string[0]]
+    query.whole_nt = not query.book_codes
+    query.terms = [parse_term(word) for word in words]
+    return query
 
 
 def parse_query(query_string: str) -> Query:
@@ -241,6 +290,9 @@ def parse_query(query_string: str) -> Query:
         
         # Continue parsing the rest of the query
         query_string = book_match.group(2).strip()
+
+    if query_string[:1] and query_string[0] in BIBLEWORKS_FORMS.keys() | set(BIBLEWORKS_RESERVED):
+        return parse_bibleworks(query, query_string)
     
     # Check for relative search: *rel <verse ref> or rel <verse ref>
     rel_match = re.match(r'^\*?\s*rel\s+(.+)$', query_string, re.IGNORECASE)
@@ -273,25 +325,7 @@ def parse_query(query_string: str) -> Query:
     for term_str in term_strings:
         if not term_str:
             continue
-        
-        # Check if it's a special token (with optional morphology codes)
-        special_token_match = re.match(r'\[(\w+)\](?:@(.+))?', term_str)
-        if special_token_match:
-            token = f"[{special_token_match.group(1)}]"
-            codes = special_token_match.group(2) if special_token_match.group(2) else ""
-            query.terms.append(SearchTerm(special_token=token, morph_codes=codes))
-            continue
-        
-        # Parse lemma@codes format
-        if '@' in term_str:
-            parts = term_str.split('@', 1)
-            lemma = parts[0].strip()
-            codes = parts[1].strip() if len(parts) > 1 else ""
-            query.terms.append(SearchTerm(lemma=lemma, morph_codes=codes))
-        else:
-            # Just a lemma without codes
-            lemma = term_str.strip()
-            query.terms.append(SearchTerm(lemma=lemma))
+        query.terms.append(parse_term(term_str))
     
     return query
 
@@ -364,9 +398,73 @@ def execute_query(conn: sqlite3.Connection, query: Query, corpora: List[str] = N
         
         return results
     
+    if query.match:
+        return execute_verse_match_search(conn, query, corpora)
+
     # Multi-term search with proximity
     else:
         return execute_proximity_search(conn, query, corpora)
+
+
+def execute_verse_match_search(conn: sqlite3.Connection, query: Query, corpora: List[str]) -> List[Dict[str, Any]]:
+    """
+    Verses where every term ('all') or any term ('any') matches a word, in any order
+    and at any distance. Returns the matching words of those verses.
+    """
+    scope = ""
+    scope_params: List[Any] = []
+    if query.book_codes:
+        scope += f" AND book_code IN ({','.join('?' * len(query.book_codes))})"
+        scope_params.extend(query.book_codes)
+    scope += f" AND corpus IN ({','.join('?' * len(corpora))})"
+    scope_params.extend(corpora)
+
+    term_sql = [term.to_sql_conditions() for term in query.terms]
+
+    verse_sets = [
+        {tuple(row) for row in conn.execute(
+            f"SELECT DISTINCT book_code, chapter, verse FROM words WHERE ({conditions}){scope}",
+            params + scope_params,
+        )}
+        for conditions, params in term_sql
+    ]
+    verses = set.intersection(*verse_sets) if query.match == 'all' else set.union(*verse_sets)
+    if not verses:
+        return []
+
+    any_term = " OR ".join(f"({conditions})" for conditions, _ in term_sql)
+    any_params = [p for _, params in term_sql for p in params]
+    rows = conn.execute(f"""
+        SELECT book_code, chapter, verse, word, lemma, morph_code,
+               pos, tense, voice, mood, case_value, number, gender, person
+        FROM words
+        WHERE ({any_term}){scope}
+        ORDER BY book_code, chapter, verse, word_position
+    """, any_params + scope_params).fetchall()
+
+    results = []
+    for row in rows:
+        if tuple(row[:3]) not in verses:
+            continue
+        results.append({
+            'book_code': row[0],
+            'chapter': row[1],
+            'verse': row[2],
+            'word': row[3],
+            'lemma': row[4],
+            'morph_code': row[5],
+            'pos': row[6],
+            'tense': row[7],
+            'voice': row[8],
+            'mood': row[9],
+            'case': row[10],
+            'number': row[11],
+            'gender': row[12],
+            'person': row[13],
+        })
+        if len(results) == 500:
+            break
+    return results
 
 
 def execute_proximity_search(conn: sqlite3.Connection, query: Query, corpora: List[str] = None) -> List[Dict[str, Any]]:
@@ -484,6 +582,9 @@ def format_search_help() -> Dict[str, Any]:
             'proximity': '*[article] & λόγος@Nsg W2 - Article within 2 words of λόγος',
             'book_single': '[Matt.] + [verb]@pAI3s - Search only in Matthew',
             'book_multi': '[Matt., Mk, Lk] + [verb]@pAI3s - Search in Matthew, Mark, and Luke',
+            'bibleworks_all': '.θεός ἀγάπη - Verses containing every word, in any order',
+            'bibleworks_phrase': "'ἐν ἀρχή - The words as an adjacent phrase (same as *ἐν & ἀρχή)",
+            'bibleworks_any': '/θεός κύριος - Verses containing any of the words',
         },
         'codes': {
             'pos': 'N=noun, V=verb, J=adjective, D=adverb, C=conjunction, P=preposition, R=pronoun, T=particle, I=interjection',

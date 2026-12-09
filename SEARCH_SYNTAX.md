@@ -26,6 +26,21 @@ The Greek NT Bible Study App now includes an advanced search feature with a cust
 ### Proximity
 - `W#` - Words within # distance (e.g., `W2` = within 2 words)
 
+## BibleWorks Search Forms
+
+Three BibleWorks command-line forms work alongside the syntax above. Separate the words with spaces.
+
+| Form | Finds | Example |
+| --- | --- | --- |
+| `.w1 w2` | Verses containing every word, in any order and at any distance | `.θεός ἀγάπη` |
+| `'w1 w2` | The words as an adjacent phrase, the same search as `*w1 & w2` | `'ἐν ἀρχή` |
+| `/w1 w2` | Verses containing any of the words | `/θεός κύριος` |
+
+- Words match by lemma (dictionary form), as bare words do in `*` searches. BibleWorks matches inflected forms here; this app does not yet.
+- A word may carry `@codes` with this app's meaning, not BibleWorks morphology codes: `.θεός@Ngs ἀγάπη` finds verses with θεός in the genitive singular and ἀγάπη in any form. Special tokens work too: `'[article] λόγος@Nsg`.
+- `[Book] +` limits a form to books, as it does other searches: `[John] + .θεός ἀγάπη`.
+- The other BibleWorks forms, which start with or contain `;`, `(`, `~`, or `=`, show "That BibleWorks search form is not supported yet."
+
 ## Morphology Code Reference
 
 ### Part of Speech (Uppercase)
