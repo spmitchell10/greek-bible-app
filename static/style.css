@@ -37,6 +37,7 @@
     --link: #1d5aa6;
 
     --font-greek: 'SBL BibLit', 'Gentium Plus', serif;
+    --font-english: 'Gentium Plus', Georgia, serif;
     --font-ui: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
     --font-code: Consolas, 'SF Mono', Menlo, monospace;
 
@@ -644,6 +645,18 @@ button, input, select {
     line-height: 1.45;
 }
 
+.result-english {
+    display: none;
+    font-family: var(--font-english);
+    font-size: var(--fs-english);
+    line-height: 1.4;
+    color: color-mix(in srgb, var(--ink) 85%, var(--bg));
+}
+
+.workspace.show-english .result-english {
+    display: block;
+}
+
 .result-meta {
     font-size: var(--fs-small);
     color: color-mix(in srgb, var(--ink) 65%, var(--bg));
@@ -854,6 +867,75 @@ button, input, select {
 
 .chapter-section.paragraph-mode .verse-text {
     display: inline;
+}
+
+/* Greek beside English: verse number, Greek, English */
+.verse-item.has-english {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 8px;
+}
+
+.verse-item.has-english .verse-number {
+    width: 2.2em;
+}
+
+.verse-english {
+    padding: 3px 0 0 8px;
+    border-left: 1px solid var(--line);
+    font-family: var(--font-english);
+    font-size: var(--fs-english);
+    line-height: 1.5;
+}
+
+.verse-english.is-gap {
+    color: color-mix(in srgb, var(--ink) 40%, var(--bg));
+}
+
+.en-number {
+    margin: 0 2px 0 4px;
+    font-family: var(--font-ui);
+    font-size: 0.7em;
+    font-weight: 700;
+    color: var(--ref);
+}
+
+.en-number:first-child {
+    margin-left: 0;
+}
+
+.paragraph-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.paragraph-english {
+    border-left: 1px solid var(--line);
+    font-family: var(--font-english);
+    font-size: var(--fs-english);
+    line-height: 1.6;
+}
+
+/* Too narrow for two text columns: English goes under the Greek */
+@media (max-width: 699px) {
+    .verse-item.has-english {
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .verse-english {
+        grid-column: 2;
+        padding: 0 0 4px;
+        border-left: none;
+    }
+
+    .paragraph-columns {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .paragraph-english {
+        border-left: none;
+        border-top: 1px solid var(--line);
+    }
 }
 
 .loading-indicator {

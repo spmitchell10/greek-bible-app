@@ -159,6 +159,8 @@ CREATE VIRTUAL TABLE words_fts USING fts5(
 - `GET /api/stats` - Database statistics
 - `GET /api/morphology/options` - Available morphology filter options
 - `GET /api/search-help` - Search syntax help documentation
+- `GET /api/sources` - Imported Bible versions and their licenses
+- `GET /api/verse-text` - A version's verses beside one Greek chapter (`source`, `book_code`, `chapter`), following `verse_map`
 
 **Database Connection:**
 - Uses `sqlite3.Row` for dictionary-like row access

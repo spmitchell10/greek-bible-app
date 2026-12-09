@@ -223,6 +223,7 @@ Phase 1 uses the routes that exist and adds one. Phase 1b extends one.
 | Phase 1b | `POST /api/advanced-search` | Also accepts queries starting with `.`, `'`, or `/`. Existing queries return what they return today. |
 | Phase 2 | `GET /api/sources` | Lists bible sources and licenses. |
 | Phase 2 | `GET /api/verse-text` | Query: `source`, `book_code`, `chapter`. Returns the English (or other) verses for that chapter. |
+| Phase 2 | `POST /api/advanced-search` | Also accepts an optional `version` (a source id). Each NT verse in the results then carries `english`, the verses beside it. Without `version`, results are unchanged. |
 | Phase 3 | `GET /api/lexicon` | Query: `lemma`. Returns the article, or 404 when the lemma is absent. |
 | Phase 4 | `GET /api/cross-refs` | Query: `book_code`, `chapter`, `verse`. Returns reference pairs for that verse. |
 
@@ -304,6 +305,8 @@ Acceptance:
 - A search hit can show the English of that verse under the Greek, following `verse_map`.
 - LXX chapters, which have no English row yet, stay Greek-only.
 - Re-running `setup_database.py` does not duplicate English rows.
+
+Import notes: `import_bsb.py` landed on 9 Dec 2026. The `bsb.txt` it read that day had SHA-256 `2ac3af1de52d4e68261cba91d85c320b7eadc6560e830d99e591767b8ff5ca96` and gave 7,941 NT verses. The source row is `bsb`, "Berean Standard Bible", `https://bereanbible.com/bsb.txt`, "Public domain (dedicated 30 April 2023)". The alignment check found no differences beyond the table above.
 
 ### Phase 3 — Lexicon article
 

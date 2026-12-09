@@ -6,6 +6,7 @@ A web-based application for studying the Greek New Testament with advanced lingu
 
 - **Complete Greek New Testament**: Full text of the Greek NT (Nestle-Aland/UBS text)
 - **Reading View**: Read the Greek NT by book and chapter with infinite scroll and verse/paragraph display modes
+- **English Beside the Greek**: Show the Berean Standard Bible (public domain) next to the Greek in Browse and under each search hit
 - **Advanced Morphological Search**: Search and filter based on:
   - Part of speech (verb, noun, adjective, etc.)
   - Morphological features (case, number, gender, tense, voice, mood, person)
@@ -33,8 +34,11 @@ A web-based application for studying the Greek New Testament with advanced lingu
 # Install dependencies
 pip install -r requirements.txt
 
-# Initialize database
+# Initialize database (Greek text, glosses, and the BSB English text)
 python setup_database.py
+
+# To add the BSB to a database made before it was included:
+python import_bsb.py
 
 # Run the application
 python app.py
@@ -445,3 +449,5 @@ You can use both search types on the same verse to get comprehensive analysis:
 ## Data Attribution
 
 This project uses MorphGNT data, which is freely available under the CC BY-SA License.
+
+The English text is the Holy Bible, Berean Standard Bible (BSB), produced in cooperation with Bible Hub, Discovery Bible, unfoldingWord, Bible Aquifer, OpenBible.com, and the Berean Bible Translation Committee. It was dedicated to the public domain on 30 April 2023 ([terms](https://berean.bible/terms.htm)) and is stored here verbatim.

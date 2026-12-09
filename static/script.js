@@ -7,6 +7,7 @@ const BROWSE_FOLLOW_DELAY_MS = 120;
 const HISTORY_KEY = 'commandHistory';
 const HISTORY_MAX = 100;
 const THEME_KEY = 'theme';
+const VERSION_KEY = 'browseVersion';
 const DARK_SCHEME = window.matchMedia('(prefers-color-scheme: dark)');
 
 const SEARCH_PREFIX = /^(\*|\[|(rel|inf)\s)/i;
@@ -16,6 +17,7 @@ const BIBLEWORKS_UNSUPPORTED = 'That BibleWorks search form is not supported yet
 
 let books = [];
 let themeChoice = 'system';   // 'system' | 'light' | 'dark'
+let englishSource = null;     // the English Bible from /api/sources, once imported
 
 const search = {
     seq: 0,
@@ -36,7 +38,8 @@ const browse = {
     bookCode: null,
     corpus: 'NT',
     displayMode: 'verse',
-    chapters: new Map(),   // chapter number -> chapter data from /api/read
+    version: '',           // '' for Greek alone, or the source id shown beside it
+    chapters: new Map(),   // chapter number -> chapter data from /api/read, plus .english once fetched
     generation: 0,
     loadingAdjacent: false,
     hasMoreBefore: true,
@@ -59,6 +62,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupTheme();
     loadStats();
     loadBooks();
+    loadSources();
     showSearchIntro();
     setupWorkspaceTabs();
     setupSearchPane();
@@ -104,6 +108,26 @@ function tokensHtml(tokens, classFor = () => '') {
     }).join(' ');
 }
 
+// An English verse's number as the Browse row for `chapter` shows it.
+function englishNumber(e, chapter) {
+    return e.chapter === chapter ? String(e.verse) : `${e.chapter}:${e.verse}`;
+}
+
+// English verses beside one Greek verse. Their own numbers show only where
+// the version numbers them differently from the Greek.
+function englishTextHtml(english, chapter, verse) {
+    const numbered = english.length > 1 || english.some(e => e.chapter !== chapter || e.verse !== verse);
+    return english.map(e =>
+        `${numbered ? `<sup class="en-number">${escapeHtml(englishNumber(e, chapter))}</sup>` : ''}${escapeHtml(e.text)}`
+    ).join(' ');
+}
+
+// Under a search hit; shown only while Browse shows English (see .show-english).
+function resultEnglishHtml(english, chapter, verse) {
+    if (!english || !english.length) return '';
+    return `<div class="result-english">${englishTextHtml(english, chapter, verse)}</div>`;
+}
+
 async function loadStats() {
     try {
         const response = await fetch('/api/stats');
@@ -123,6 +147,38 @@ async function loadBooks() {
         populateBookSelect(browse.corpus);
     } catch (error) {
         console.error('Error loading books:', error);
+    }
+}
+
+async function loadSources() {
+    try {
+        const response = await fetch('/api/sources');
+        const sources = await response.json();
+        englishSource = sources.find(s => s.language === 'en') || null;
+    } catch (error) {
+        console.error('Error loading sources:', error);
+    }
+    if (!englishSource) return;
+
+    const select = el('read-version');
+    select.innerHTML = `
+        <option value="">Greek</option>
+        <option value="${escapeHtml(englishSource.id)}">Greek + ${escapeHtml(englishSource.id.toUpperCase())}</option>`;
+    select.hidden = false;
+
+    const status = el('status-english');
+    status.textContent = `${englishSource.name}: ${englishSource.license}`;
+    status.hidden = false;
+
+    let saved = null;
+    try {
+        saved = localStorage.getItem(VERSION_KEY);
+    } catch {
+        // No storage: start with Greek alone.
+    }
+    if (saved === englishSource.id) {
+        select.value = saved;
+        setVersion(saved, { save: false });
     }
 }
 
@@ -360,11 +416,12 @@ async function resolveReference(text) {
     }
 }
 
+// English always comes back with hits, so turning it on in Browse shows it without searching again.
 async function postSearch(body) {
     const response = await fetch('/api/advanced-search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify(englishSource ? { ...body, version: englishSource.id } : body),
     });
     return response.json();
 }
@@ -481,7 +538,8 @@ function displayResults(data) {
             <div class="result-header"><span class="result-reference">${escapeHtml(group.reference)}</span></div>
             <div class="result-verse">${group.tokens.length
                 ? tokensHtml(group.tokens, t => (group.hitWords.has(t.word) ? 'hit' : ''))
-                : escapeHtml(group.verse_text)}</div>`,
+                : escapeHtml(group.verse_text)}</div>
+            ${resultEnglishHtml(group.english, group.chapter, group.verse)}`,
     })));
 }
 
@@ -499,6 +557,7 @@ function groupByVerse(results) {
                 reference: result.reference,
                 verse_text: result.verse_text || '',
                 tokens: result.verse_tokens || [],
+                english: result.english || null,
                 hitWords: new Set(),
             });
         }
@@ -543,6 +602,7 @@ function displayRelativeResults(data) {
                 <div class="result-verse">${result.verse_tokens
                     ? tokensHtml(result.verse_tokens, t => (matched.has(t.lemma) ? 'matched' : ''))
                     : result.verse_text}</div>
+                ${resultEnglishHtml(result.english, result.chapter, result.verse)}
                 <div class="result-meta">Matched lemmas: <span class="greek">${escapeHtml(result.matched_lemmas.join(', '))}</span></div>`,
         };
     }), preface);
@@ -591,6 +651,7 @@ function displayInferenceResults(data) {
             <div class="result-verse">${result.verse_tokens
                 ? tokensHtml(result.verse_tokens, t => posClass(t.pos))
                 : escapeHtml(result.verse_text)}</div>
+            ${resultEnglishHtml(result.english, result.chapter, result.verse)}
             <div class="result-meta">
                 Pattern: <code class="pattern-code">${result.pattern_objects
                     ? buildHighlightedPattern(result.pattern_objects)
@@ -767,7 +828,48 @@ function setupBrowsePane() {
         radio.addEventListener('change', () => setDisplayMode(radio.value));
     });
 
+    el('read-version').addEventListener('change', e => setVersion(e.target.value));
+
     el('browse-body').addEventListener('scroll', handleBrowseScroll);
+}
+
+// LXX chapters have no English rows yet, so they stay Greek-only.
+function wantsEnglish() {
+    return Boolean(browse.version) && browse.corpus === 'NT';
+}
+
+async function setVersion(id, { save = true } = {}) {
+    browse.version = id;
+    if (save) {
+        try {
+            if (id) localStorage.setItem(VERSION_KEY, id);
+            else localStorage.removeItem(VERSION_KEY);
+        } catch {
+            // The choice still applies for this session.
+        }
+    }
+    el('workspace').classList.toggle('show-english', Boolean(id));
+
+    if (!browse.chapters.size) return;
+    const gen = browse.generation;
+    await loadEnglish([...browse.chapters.values()]);
+    if (gen === browse.generation) rerenderKeepingPlace();
+}
+
+// Fetch the English for chapters that do not have it yet. A chapter whose fetch
+// fails stays Greek-only rather than showing every verse as a gap.
+async function loadEnglish(chapters) {
+    if (!wantsEnglish()) return;
+    const { bookCode, version } = browse;
+    await Promise.all(chapters.filter(ch => !ch.english).map(async ch => {
+        try {
+            const params = new URLSearchParams({ source: version, book_code: bookCode, chapter: ch.chapter });
+            const response = await fetch(`/api/verse-text?${params}`);
+            if (response.ok) ch.english = (await response.json()).verses;
+        } catch (error) {
+            console.error('Error loading English text:', error);
+        }
+    }));
 }
 
 function syncBrowseControls(bookCode, chapter, corpus) {
@@ -833,6 +935,9 @@ async function goToVerse(bookCode, chapter, verse = null, corpus = 'NT') {
         return;
     }
 
+    await loadEnglish(data.chapters);
+    if (gen !== browse.generation) return;
+
     data.chapters.forEach(ch => browse.chapters.set(ch.chapter, ch));
     browse.hasMoreBefore = !browse.chapters.has(1);
     browse.hasMoreAfter = browse.chapters.has(chapter + 1);
@@ -840,17 +945,51 @@ async function goToVerse(bookCode, chapter, verse = null, corpus = 'NT') {
     revealVerse(chapter, verse);
 }
 
+// One row per verse number in either text: the Greek words (null when the Greek has
+// no such verse) and the English verses that sit beside it (empty for a gap).
+function alignedRows(ch) {
+    const english = new Map();
+    ch.english.forEach(e => {
+        if (!english.has(e.canon_verse)) english.set(e.canon_verse, []);
+        english.get(e.canon_verse).push(e);
+    });
+    const greek = new Map(ch.verses.map(v => [v.verse, v.words]));
+    const numbers = [...new Set([...greek.keys(), ...english.keys()])].sort((a, b) => a - b);
+    return numbers.map(verse => ({ verse, words: greek.get(verse) || null, english: english.get(verse) || [] }));
+}
+
+function greekParagraphHtml(ch, ref) {
+    return `<div class="paragraph-content">${ch.verses.map(v => `
+        <span class="verse-item" data-verse="${v.verse}" data-ref="${escapeHtml(ref(v.verse))}"><sup class="verse-number">${v.verse}</sup><span class="verse-text">${tokensHtml(v.words)}</span></span>`).join(' ')}</div>`;
+}
+
+function englishParagraphHtml(ch) {
+    return `<div class="paragraph-content paragraph-english">${ch.english.map(e => `
+        <span class="en-verse"><sup class="verse-number">${escapeHtml(englishNumber(e, ch.chapter))}</sup>${escapeHtml(e.text)}</span>`).join(' ')}</div>`;
+}
+
 function chapterHtml(ch) {
     const paragraph = browse.displayMode === 'paragraph';
-    const ref = v => `${ch.book_abbrev} ${ch.chapter}:${v.verse}`;
+    const english = wantsEnglish() && ch.english;
+    const ref = verse => `${ch.book_abbrev} ${ch.chapter}:${verse}`;
     let verses;
 
-    if (paragraph) {
-        verses = `<div class="paragraph-content">${ch.verses.map(v => `
-            <span class="verse-item" data-verse="${v.verse}" data-ref="${escapeHtml(ref(v))}"><sup class="verse-number">${v.verse}</sup><span class="verse-text">${tokensHtml(v.words)}</span></span>`).join(' ')}</div>`;
+    if (paragraph && english) {
+        verses = `<div class="paragraph-columns">${greekParagraphHtml(ch, ref)}${englishParagraphHtml(ch)}</div>`;
+    } else if (paragraph) {
+        verses = greekParagraphHtml(ch, ref);
+    } else if (english) {
+        verses = alignedRows(ch).map(row => `
+            <div class="verse-item has-english" data-verse="${row.verse}" data-ref="${escapeHtml(ref(row.verse))}">
+                <div class="verse-number">${row.verse}</div>
+                <div class="verse-text">${row.words ? tokensHtml(row.words) : ''}</div>
+                ${row.english.length
+                    ? `<div class="verse-english">${englishTextHtml(row.english, ch.chapter, row.verse)}</div>`
+                    : `<div class="verse-english is-gap" title="The ${escapeHtml(browse.version.toUpperCase())} has no text at this verse">—</div>`}
+            </div>`).join('');
     } else {
         verses = ch.verses.map(v => `
-            <div class="verse-item" data-verse="${v.verse}" data-ref="${escapeHtml(ref(v))}">
+            <div class="verse-item" data-verse="${v.verse}" data-ref="${escapeHtml(ref(v.verse))}">
                 <div class="verse-number">${v.verse}</div>
                 <div class="verse-text">${tokensHtml(v.words)}</div>
             </div>`).join('');
@@ -901,7 +1040,10 @@ function revealVerse(chapter, verse) {
 
 function setDisplayMode(mode) {
     browse.displayMode = mode;
-    if (!browse.chapters.size) return;
+    if (browse.chapters.size) rerenderKeepingPlace();
+}
+
+function rerenderKeepingPlace() {
     const anchor = firstVisibleVerse();
     renderAllChapters();
     if (anchor) {
@@ -971,6 +1113,9 @@ async function loadAdjacentChapter(chapter, direction) {
             else browse.hasMoreAfter = false;
             return;
         }
+
+        await loadEnglish([ch]);
+        if (gen !== browse.generation) return;
 
         browse.chapters.set(ch.chapter, ch);
         if (ch.chapter === 1) browse.hasMoreBefore = false;

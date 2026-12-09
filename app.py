@@ -66,6 +66,51 @@ def get_verse_tokens(conn, book_code: str, chapter: int, verse: int, corpus: str
     return [dict(row) for row in conn.execute(sql, params).fetchall()]
 
 
+def table_exists(conn, name: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
+    ).fetchone() is not None
+
+
+def bible_source(conn, source_id):
+    """Return source_id if it names an imported Bible version, otherwise None."""
+    if not source_id or not table_exists(conn, "sources"):
+        return None
+    row = conn.execute(
+        "SELECT id FROM sources WHERE id = ? AND kind = 'bible'", (source_id,)
+    ).fetchone()
+    return row["id"] if row else None
+
+
+def version_verses(conn, source_id: str, book_code: str, chapter: int, verse: int = None) -> List[Dict[str, Any]]:
+    """
+    The verses of a version that sit beside a canonical (Greek) chapter, or one verse of it.
+    A verse with a verse_map row sits beside the verse it maps to; any other verse sits
+    beside the verse with its own number. Each row keeps the version's own chapter and verse.
+    """
+    own_verse = "AND v.verse = ?" if verse is not None else ""
+    canon_verse = "AND m.canon_verse = ?" if verse is not None else ""
+    extra = [verse] if verse is not None else []
+    rows = conn.execute(f"""
+        SELECT v.chapter, v.verse, v.text, v.verse AS canon_verse
+        FROM version_verses v
+        WHERE v.source_id = ? AND v.book_code = ? AND v.chapter = ? {own_verse}
+          AND NOT EXISTS (
+              SELECT 1 FROM verse_map m
+              WHERE m.source_id = v.source_id AND m.book_code = v.book_code
+                AND m.chapter = v.chapter AND m.verse = v.verse)
+        UNION ALL
+        SELECT v.chapter, v.verse, v.text, m.canon_verse
+        FROM verse_map m
+        JOIN version_verses v
+          ON v.source_id = m.source_id AND v.book_code = m.book_code
+         AND v.chapter = m.chapter AND v.verse = m.verse
+        WHERE m.source_id = ? AND m.canon_book_code = ? AND m.canon_chapter = ? {canon_verse}
+        ORDER BY canon_verse, chapter, verse
+    """, [source_id, book_code, chapter, *extra, source_id, book_code, chapter, *extra]).fetchall()
+    return [dict(row) for row in rows]
+
+
 @app.route("/")
 def index():
     """Main page."""
@@ -250,10 +295,14 @@ def advanced_search():
     - *λόγος@Nsg
     - *[article] & λόγος@Nsg W2
     - *εἰμί@VaAI3s
+
+    Optional "version": a Bible source id (see /api/sources). Each NT verse in the
+    results then carries "english", that version's verses beside it.
     """
     data = request.json
     query_string = data.get("query", "").strip()
     corpora = data.get("corpora", ["NT"])  # Default to NT if not specified
+    version = data.get("version")
     
     if not query_string:
         return jsonify({"results": [], "count": 0, "error": "No query provided"})
@@ -268,14 +317,15 @@ def advanced_search():
         # Check if it's a relative search
         if query.is_relative_search:
             # Handle relative search
-            return handle_relative_search(query.relative_verse_ref, corpora, data.get("lemmas"), query.book_codes)
+            return handle_relative_search(query.relative_verse_ref, corpora, data.get("lemmas"), query.book_codes, version)
         
         if query.is_inference_search:
             # Handle inference search
-            return handle_inference_search(query.inference_verse_ref, corpora, query.book_codes)
+            return handle_inference_search(query.inference_verse_ref, corpora, query.book_codes, version)
         
         # Execute the query with corpus filtering
         conn = get_db()
+        version = bible_source(conn, version)
         results = execute_query(conn, query, corpora)
         
         # Add verse references and full verse text
@@ -298,6 +348,8 @@ def advanced_search():
                 result["verse_text"] = " ".join(t["word"] for t in tokens)
                 result["verse_tokens"] = tokens
                 result["corpus"] = tokens[0]["corpus"] if tokens else None
+                if version and result["corpus"] == "NT":
+                    result["english"] = version_verses(conn, version, *verse_key)
                 seen_verses.add(verse_key)
             
             formatted_results.append(result)
@@ -319,7 +371,7 @@ def advanced_search():
         }), 400
 
 
-def handle_relative_search(verse_reference, corpora, provided_lemmas=None, book_codes=None):
+def handle_relative_search(verse_reference, corpora, provided_lemmas=None, book_codes=None, version=None):
     """
     Handle a relative search request.
     Extracted as a separate function so it can be called from both
@@ -330,6 +382,7 @@ def handle_relative_search(verse_reference, corpora, provided_lemmas=None, book_
         corpora: List of corpora to search
         provided_lemmas: Optional pre-selected lemmas for re-search
         book_codes: Optional list of book codes to filter results
+        version: Optional Bible source id; NT results then carry "english"
     """
     try:
         # Parse the verse reference
@@ -337,6 +390,7 @@ def handle_relative_search(verse_reference, corpora, provided_lemmas=None, book_
         
         # Get connection
         conn = get_db()
+        version = bible_source(conn, version)
         
         # If lemmas are provided, use them (for re-search)
         # Otherwise, get all words from the source verse
@@ -391,6 +445,8 @@ def handle_relative_search(verse_reference, corpora, provided_lemmas=None, book_
             result["verse_tokens"] = get_verse_tokens(
                 conn, result["book_code"], result["chapter"], result["verse"], result["corpus"]
             )
+            if version and result["corpus"] == "NT":
+                result["english"] = version_verses(conn, version, result["book_code"], result["chapter"], result["verse"])
         
         source_tokens = get_verse_tokens(conn, book_code, chapter, verse, source_corpus)
         conn.close()
@@ -420,7 +476,7 @@ def handle_relative_search(verse_reference, corpora, provided_lemmas=None, book_
         return jsonify({"error": f"Search error: {str(e)}", "is_relative_search": True}), 500
 
 
-def handle_inference_search(verse_reference, corpora, book_codes=None):
+def handle_inference_search(verse_reference, corpora, book_codes=None, version=None):
     """
     Handle an inference search request.
     Finds verses with similar syntactic structure to the source verse.
@@ -429,6 +485,7 @@ def handle_inference_search(verse_reference, corpora, book_codes=None):
         verse_reference: Verse reference string (e.g., "Rom. 8:1")
         corpora: List of corpora to search
         book_codes: Optional list of book codes to filter results
+        version: Optional Bible source id; NT results then carry "english"
     """
     try:
         # Parse the verse reference
@@ -437,6 +494,7 @@ def handle_inference_search(verse_reference, corpora, book_codes=None):
         
         # Get connection
         conn = get_db()
+        version = bible_source(conn, version)
         
         # Determine which corpus the source verse is from
         source_corpus = conn.execute(
@@ -498,6 +556,8 @@ def handle_inference_search(verse_reference, corpora, book_codes=None):
             result["verse_tokens"] = get_verse_tokens(
                 conn, result["book_code"], result["chapter"], result["verse"], result["corpus"]
             )
+            if version and result["corpus"] == "NT":
+                result["english"] = version_verses(conn, version, result["book_code"], result["chapter"], result["verse"])
         
         source_tokens = get_verse_tokens(conn, book_code, chapter, verse, source_corpus)
         conn.close()
@@ -657,6 +717,49 @@ def resolve_ref():
         "chapter": chapter,
         "verse": verse,
         "corpus": row["corpus"],
+    })
+
+
+@app.route("/api/sources")
+def list_sources():
+    """List the imported Bible versions with their licenses."""
+    conn = get_db()
+    if not table_exists(conn, "sources"):
+        conn.close()
+        return jsonify([])
+    rows = conn.execute(
+        "SELECT id, name, language, license, source_url FROM sources WHERE kind = 'bible' ORDER BY id"
+    ).fetchall()
+    conn.close()
+    return jsonify([dict(row) for row in rows])
+
+
+@app.route("/api/verse-text")
+def verse_text_for_chapter():
+    """
+    The verses of a version beside one Greek chapter, following verse_map.
+    Expects query params: ?source=bsb&book_code=08&chapter=13
+    Each verse has its own chapter and verse, and canon_verse, the Greek verse it sits beside.
+    """
+    source_id = request.args.get("source", "")
+    book_code = request.args.get("book_code", "")
+    chapter = request.args.get("chapter", type=int)
+    if not source_id or not book_code or not chapter:
+        return jsonify({"error": "source, book_code, and chapter are required"}), 400
+
+    conn = get_db()
+    try:
+        if not bible_source(conn, source_id):
+            return jsonify({"error": f"Unknown version: {source_id}"}), 404
+        verses = version_verses(conn, source_id, book_code, chapter)
+    finally:
+        conn.close()
+
+    return jsonify({
+        "source": source_id,
+        "book_code": book_code,
+        "chapter": chapter,
+        "verses": verses,
     })
 
 

@@ -197,6 +197,7 @@
                 <h2 class="pane-title">Browse</h2>
             </header>
             <div class="pane-toolbar">
+                <select id="read-version" class="bar-select" aria-label="Version" title="Greek alone, or Greek beside an English version" hidden></select>
                 <select id="read-book" class="bar-select" aria-label="Book">
                     <option value="">Book…</option>
                 </select>
@@ -233,6 +234,7 @@
 
         <footer class="status-bar">
             <span>SBLGNT text and MorphGNT morphology (CC BY-SA)</span>
+            <span id="status-english" hidden></span>
             <span id="stat-words"></span>
             <span id="stat-lemmas"></span>
             <span id="stat-books"></span>

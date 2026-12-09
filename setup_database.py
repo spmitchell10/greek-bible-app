@@ -367,6 +367,23 @@ def main():
         print("[WARN] Could not download lexicon — run 'python import_lexicon.py' later.")
     print()
 
+    # Import the English version shown beside the Greek
+    print("Importing the Berean Standard Bible (English)...")
+    from import_bsb import download_bsb, import_bsb
+    bsb_raw = download_bsb()
+    if bsb_raw:
+        conn3 = sqlite3.connect("greek_nt.db")
+        try:
+            count = import_bsb(conn3, bsb_raw)
+            print(f"[OK] Imported {count:,} BSB verses")
+        except ValueError as e:
+            print(f"[WARN] BSB import stopped — fix this, then run 'python import_bsb.py':\n{e}")
+        finally:
+            conn3.close()
+    else:
+        print("[WARN] Could not download the BSB — run 'python import_bsb.py' later.")
+    print()
+
     print("=" * 60)
     print("Setup complete! Run 'python app.py' to start the application.")
     print("=" * 60)
