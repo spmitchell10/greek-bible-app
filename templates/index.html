@@ -4,6 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Greek New Testament Bible Study</title>
+    <script>
+        // Set the theme before the first paint so a saved choice never flashes the other theme.
+        (function () {
+            var saved = null;
+            try { saved = localStorage.getItem('theme'); } catch (e) {}
+            var dark = saved === 'dark' ||
+                (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        })();
+    </script>
     <link rel="preload" href="{{ url_for('static', filename='fonts/GentiumPlus-Regular.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
@@ -21,6 +31,7 @@
             <header class="pane-bar">
                 <h2 class="pane-title">Search</h2>
                 <div class="pane-menu">
+                    <button type="button" class="menu-btn" id="clear-search-btn" title="Clear the search and show the examples (Escape in an empty command line)">Clear</button>
                     <button type="button" class="menu-btn" id="show-help-btn" aria-expanded="false" aria-controls="search-help">Help</button>
                     <div class="menu">
                         <button type="button" class="menu-btn" id="options-btn" aria-expanded="false" aria-controls="options-menu" aria-haspopup="true">Options ▾</button>
@@ -33,6 +44,20 @@
                             <label class="menu-item">
                                 <input type="checkbox" id="corpus-lxx">
                                 <span>Septuagint (LXX)</span>
+                            </label>
+                            <div class="menu-separator" role="separator"></div>
+                            <div class="menu-heading">Theme</div>
+                            <label class="menu-item">
+                                <input type="radio" name="theme" value="system" checked>
+                                <span>System</span>
+                            </label>
+                            <label class="menu-item">
+                                <input type="radio" name="theme" value="light">
+                                <span>Light</span>
+                            </label>
+                            <label class="menu-item">
+                                <input type="radio" name="theme" value="dark">
+                                <span>Dark</span>
                             </label>
                         </div>
                     </div>
@@ -127,6 +152,7 @@
                         <h4>Keys</h4>
                         <ul>
                             <li>Command line: Enter runs, Escape clears, Up and Down step through earlier entries</li>
+                            <li>Escape in an empty command line, or Clear in the title bar, clears the search and shows the examples again</li>
                             <li>Results: Up, Down, Page Up, Page Down, Home, End move the selection, and Browse follows</li>
                         </ul>
                     </div>
@@ -149,7 +175,8 @@
                 <div class="results-header">
                     <span id="results-count" class="results-count"></span>
                 </div>
-                <div id="results-container" class="results-list" tabindex="0" role="listbox" aria-label="Search results">
+                <div id="results-container" class="results-list" tabindex="0" role="listbox" aria-label="Search results"></div>
+                <template id="search-intro-template">
                     <div class="search-intro">
                         <p>Type a reference such as <code>Rom 8:28</code> to look it up, or a search:</p>
                         <dl class="search-examples">
@@ -160,7 +187,7 @@
                             <dt><code data-example>*inf John 1:1</code></dt><dd>verses with similar syntax</dd>
                         </dl>
                     </div>
-                </div>
+                </template>
             </div>
         </section>
 

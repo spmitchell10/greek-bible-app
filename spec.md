@@ -81,7 +81,7 @@ The target is OpenBible's desktop-application look, written as this repository's
 Pane chrome:
 
 - Each pane has a dark title bar with a menu row, as OpenBible does. The title is on the left and its menu items are on the right. Rows under a title bar use `--panel`:
-  - Search: "Search", then Help (the existing `?` panel) and Options. Copy and Tools stay out until there is something behind them.
+  - Search: "Search", then Clear, Help (the existing `?` panel), and Options. Options holds the corpus checkboxes and the theme (System, Light, Dark). Copy and Tools stay out until there is something behind them.
   - Browse: "Browse" in the title bar. The book, chapter, and corpus selectors and the verse/paragraph control sit in a row under it, where OpenBible puts its version, book, chapter, and verse selectors. Phase 2 adds the version control to that row.
   - Analysis: "Analysis", then Freeze, in the title bar. The tab strip is a row under it; the selected tab takes the pane background.
 - The command line sits at the top of the Search pane, full pane width inside a small margin, with the placeholder "Enter search words or verse here". A one-line message area sits under it for errors and notices. Before the first search, the results area shows a reference and a few example searches, as OpenBible does.
@@ -98,7 +98,7 @@ Tokens. Define these as CSS custom properties on `:root` and use only them in pa
 | `--sel-strong`, `--focus` | Accent and focus ring | `#cc4411` | `#5b8fd6`, `#4a74ad` |
 | `--lemma`, `--ref`, `--link` | Lemma text, references, links | pick for contrast | `#e0c27a`, `#8bafe3`, `#5aa8bd` |
 
-The light chrome and accent values are the BibleWorks scheme colors OpenBible ships. The dark column was measured on 8 Dec 2026 from a screenshot of OpenBible's default theme ("System") on a Mac in dark mode, taken 4 Nov 2026. Backgrounds, title bars, lines, selection, and reference blue were measured directly; `--sel-strong` and `--lemma` were not visible and were chosen to fit. The app applies the dark column when the system is in dark mode (`prefers-color-scheme`); the explicit theme choice remains phase 6. OpenBible's default light values are still unverified: compare a light-mode screenshot before changing the light column.
+The light chrome and accent values are the BibleWorks scheme colors OpenBible ships. The dark column was measured on 8 Dec 2026 from a screenshot of OpenBible's default theme ("System") on a Mac in dark mode, taken 4 Nov 2026. Backgrounds, title bars, lines, selection, and reference blue were measured directly; `--sel-strong` and `--lemma` were not visible and were chosen to fit. The theme choice in Options picks the column: System (the default) follows `prefers-color-scheme`, and Light or Dark is saved in `localStorage`. OpenBible's default light values are still unverified: compare a light-mode screenshot before changing the light column.
 
 Type:
 
@@ -127,6 +127,8 @@ One field, `#advanced-search`, does search and navigation. Input is read in this
 5. If `parse_query` cannot read it either (an error or no terms), the message line shows: "Not a search or a reference. Start a search with * . ' or /, or type a reference like Rom 8:28."
 
 History stores every entry that ran. Up and Down step through it.
+
+Escape in an empty command line, or Clear in the Search title bar, returns the Search pane to its starting state: the example list shows again, and the result list, result count, message, and `*rel` word-selection panel are cleared. Browse, Analysis, and history are unchanged.
 
 ## Licensing
 
@@ -331,7 +333,7 @@ Make the site installable and usable offline for texts already imported. SQLite 
 Acceptance:
 
 - A service worker caches the app shell and the last-opened chapter.
-- Light, dark, and system theme. The choice persists in `localStorage`.
+- Light, dark, and system theme. The choice persists in `localStorage`. (Landed early, with phase 1: the theme choice is in the Search pane's Options menu.)
 - The phone tab layout from phase 1 is the installed phone layout.
 - Search still requires the local server. Offline use covers the shell and cached reading, and it says so when a search cannot run. This is where the app differs most from OpenBible, which searches offline. Closing that gap would mean moving SQLite into the browser, which needs a spec change.
 

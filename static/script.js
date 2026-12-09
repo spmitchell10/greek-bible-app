@@ -6,6 +6,8 @@ const HOVER_DELAY_MS = 60;
 const BROWSE_FOLLOW_DELAY_MS = 120;
 const HISTORY_KEY = 'commandHistory';
 const HISTORY_MAX = 100;
+const THEME_KEY = 'theme';
+const DARK_SCHEME = window.matchMedia('(prefers-color-scheme: dark)');
 
 const SEARCH_PREFIX = /^(\*|\[|(rel|inf)\s)/i;
 const BIBLEWORKS_PREFIX = /^[.'\/;(~=]/;
@@ -13,6 +15,7 @@ const NOT_A_COMMAND = "Not a search or a reference. Start a search with * . ' or
 const BIBLEWORKS_UNSUPPORTED = 'That BibleWorks search form is not supported yet.';
 
 let books = [];
+let themeChoice = 'system';   // 'system' | 'light' | 'dark'
 
 const search = {
     seq: 0,
@@ -53,8 +56,10 @@ const analysis = {
 };
 
 document.addEventListener('DOMContentLoaded', () => {
+    setupTheme();
     loadStats();
     loadBooks();
+    showSearchIntro();
     setupWorkspaceTabs();
     setupSearchPane();
     setupBrowsePane();
@@ -134,6 +139,42 @@ function populateBookSelect(corpus) {
 }
 
 // ============================================================================
+// THEME (Options menu): System follows the computer; Light and Dark are saved.
+// ============================================================================
+
+function setupTheme() {
+    try {
+        const saved = localStorage.getItem(THEME_KEY);
+        if (saved === 'light' || saved === 'dark') themeChoice = saved;
+    } catch {
+        // No storage: stay on System.
+    }
+
+    document.querySelectorAll('input[name="theme"]').forEach(radio => {
+        radio.checked = radio.value === themeChoice;
+        radio.addEventListener('change', () => setTheme(radio.value));
+    });
+    DARK_SCHEME.addEventListener('change', applyTheme);
+    applyTheme();
+}
+
+function setTheme(choice) {
+    themeChoice = choice;
+    try {
+        if (choice === 'system') localStorage.removeItem(THEME_KEY);
+        else localStorage.setItem(THEME_KEY, choice);
+    } catch {
+        // The choice still applies for this session.
+    }
+    applyTheme();
+}
+
+function applyTheme() {
+    const dark = themeChoice === 'dark' || (themeChoice === 'system' && DARK_SCHEME.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+}
+
+// ============================================================================
 // WORKSPACE TABS (narrow or touch-first screens)
 // ============================================================================
 
@@ -159,6 +200,12 @@ function showWorkspaceTab(tab) {
 
 function setupSearchPane() {
     el('advanced-search').addEventListener('keydown', handleCommandKey);
+    el('clear-search-btn').addEventListener('click', () => {
+        el('advanced-search').value = '';
+        commandHistory.index = commandHistory.entries.length;
+        clearSearch();
+        el('advanced-search').focus();
+    });
     el('show-help-btn').addEventListener('click', toggleHelp);
     el('options-btn').addEventListener('click', toggleOptionsMenu);
 
@@ -217,9 +264,13 @@ function handleCommandKey(e) {
         runCommand(input.value);
     } else if (e.key === 'Escape') {
         e.preventDefault();
-        input.value = '';
+        if (input.value === '') {
+            clearSearch();
+        } else {
+            input.value = '';
+            setMessage('');
+        }
         commandHistory.index = commandHistory.entries.length;
-        setMessage('');
     } else if (e.key === 'ArrowUp') {
         if (commandHistory.index === 0 || !commandHistory.entries.length) return;
         e.preventDefault();
@@ -372,6 +423,25 @@ async function runSearch(query, { bare = false } = {}) {
 // ============================================================================
 // SEARCH PANE: results list
 // ============================================================================
+
+function showSearchIntro() {
+    const container = el('results-container');
+    container.replaceChildren(el('search-intro-template').content.cloneNode(true));
+    container.scrollTop = 0;
+}
+
+// Back to the Search pane as it was on load. Browse, Analysis, and history are left alone.
+function clearSearch() {
+    search.seq += 1;   // a search still in flight must not repaint the old results
+    clearTimeout(search.followTimer);
+    search.hits = [];
+    search.selected = -1;
+    search.relativeData = null;
+    el('word-selection-panel').hidden = true;
+    setResultsCount('');
+    setMessage('');
+    showSearchIntro();
+}
 
 function setResultsCount(text) {
     el('results-count').textContent = text;
