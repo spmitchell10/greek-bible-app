@@ -74,9 +74,14 @@ greek-bible-app/
 │   ├── script.js              # Frontend logic & API interactions
 │   └── style.css              # Application styling
 │
-├── ARCHITECTURE.md            # This file
-├── SEARCH_SYNTAX.md           # Search syntax documentation
-└── LXX_INTEGRATION_GUIDE.md   # LXX import guide
+├── README.md                  # Overview, setup, and search syntax
+├── spec.md                    # Build plan
+│
+└── documents/
+    ├── ARCHITECTURE.md        # This file
+    ├── SEARCH_SYNTAX.md       # Search syntax documentation
+    ├── LXX_INTEGRATION_GUIDE.md  # LXX import guide
+    └── ...                    # Other guides and notes
 ```
 
 ---

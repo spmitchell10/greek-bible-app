@@ -1,6 +1,6 @@
 # OpenBible feature inventory
 
-Observed 28 Oct 2026 from the public app at [theopenbible.app](https://theopenbible.app/): the page, its styles, and the script the browser loads. Rechecked 29 Oct 2026 against `sw.js`, `boot.js`, the main app bundle (`/a/app-*.js`), `workspace.css`, and `mobile.css`. This file describes what the app does. It is the companion to `spec.md`, which is the build plan for this repository. It is not a copy of OpenBible's texts, images, or lexicons.
+Observed 28 Oct 2026 from the public app at [theopenbible.app](https://theopenbible.app/): the page, its styles, and the script the browser loads. Rechecked 29 Oct 2026 against `sw.js`, `boot.js`, the main app bundle (`/a/app-*.js`), `workspace.css`, and `mobile.css`. This file describes what the app does. It is the companion to [`spec.md`](../spec.md), which is the build plan for this repository. It is not a copy of OpenBible's texts, images, or lexicons.
 
 The app is a web build of BibleWorks 10 (its stored preferences are named `bw10.*` and its help pages are the BibleWorks help files). Three regions stay on screen together: Search, Browse, and Analysis. On a phone those same regions are tabs. A signed-in user can sync preferences. The shell can be installed and can cache reading offline.
 

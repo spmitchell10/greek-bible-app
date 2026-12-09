@@ -378,7 +378,7 @@ adjective → conjunction → adverb → noun → article → preposition → no
 (Green)      (Gray)        (Purple)  (Blue)  (Orange)  (Teal)        (Blue)   (Blue)
 ```
 
-See `POS_COLOR_REFERENCE.md` for the complete color guide.
+See [`documents/POS_COLOR_REFERENCE.md`](documents/POS_COLOR_REFERENCE.md) for the complete color guide.
 
 **Use Cases:**
 - **Finding structural parallels**: Identify verses with similar sentence construction
@@ -455,11 +455,18 @@ You can use both search types on the same verse to get comprehensive analysis:
 
 ## Documentation
 
-- **SEARCH_SYNTAX.md** - Complete search syntax guide (also included above)
-- **ARCHITECTURE.md** - Technical architecture documentation
-- **POS_COLOR_REFERENCE.md** - Part-of-speech color highlighting guide
-- **DISCOURSE_FEATURES_PLAN.md** - Planned discourse grammar features
-- **LXX_INTEGRATION_GUIDE.md** - Septuagint integration instructions
+The build plan is [`spec.md`](spec.md). Other documents are in [`documents/`](documents/):
+
+- **[SEARCH_SYNTAX.md](documents/SEARCH_SYNTAX.md)** - Complete search syntax guide (also included above)
+- **[ARCHITECTURE.md](documents/ARCHITECTURE.md)** - Technical architecture documentation
+- **[POS_COLOR_REFERENCE.md](documents/POS_COLOR_REFERENCE.md)** - Part-of-speech color highlighting guide
+- **[DISCOURSE_FEATURES_PLAN.md](documents/DISCOURSE_FEATURES_PLAN.md)** - Planned discourse grammar features
+- **[LXX_INTEGRATION_GUIDE.md](documents/LXX_INTEGRATION_GUIDE.md)** - Septuagint integration instructions
+- **[README_LXX_IMPORT.md](documents/README_LXX_IMPORT.md)** - LXX (Septuagint) import guide
+- **[USAGE_GUIDE.md](documents/USAGE_GUIDE.md)** - How to install and use the app
+- **[QUICK_REFERENCE.md](documents/QUICK_REFERENCE.md)** - Greek morphology abbreviations
+- **[features.md](documents/features.md)** - Inventory of OpenBible's public features, the companion to the spec
+- **[USER_PROMPTS_HISTORY.md](documents/USER_PROMPTS_HISTORY.md)** - History of the prompts used to build the app
 
 ## Data Attribution
 

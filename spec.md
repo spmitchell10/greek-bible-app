@@ -13,14 +13,14 @@ A person can search, read, and inspect a Greek word without leaving the page, th
 After the first four phases, the app should feel like OpenBible's study loop for the Greek New Testament:
 
 - Search on the left, reading in the middle, word analysis on the right, styled like OpenBible's desktop panes (see Look and feel).
-- The command line still accepts the syntax in `SEARCH_SYNTAX.md`. It also accepts a plain verse reference, which moves Browse, and the three main BibleWorks search forms (`.`, `'`, `/`).
+- The command line still accepts the syntax in `documents/SEARCH_SYNTAX.md`. It also accepts a plain verse reference, which moves Browse, and the three main BibleWorks search forms (`.`, `'`, `/`).
 - Hovering a Greek word fills the analysis pane from `/api/word-info`. Clicking pins it.
 - Selecting a search hit moves Browse to that verse.
 - The reading pane can show the Greek text alone or beside one public-domain English version.
 - The analysis pane can open a lexicon article, not only the one-line MorphGNT gloss.
 - A verse can list Treasury of Scripture Knowledge references.
 
-`*rel` and `*inf` stay. They are not in OpenBible. Discourse features in `DISCOURSE_FEATURES_PLAN.md` stay out of this sequence.
+`*rel` and `*inf` stay. They are not in OpenBible. Discourse features in `documents/DISCOURSE_FEATURES_PLAN.md` stay out of this sequence.
 
 ## Non-goals
 
@@ -76,7 +76,7 @@ Resizable splits are optional. A fixed three-column grid satisfies phase 1.
 
 ## Look and feel
 
-The target is OpenBible's desktop-application look, written as this repository's own CSS. `features.md` ("The shell around the windows") records what was observed.
+The target is OpenBible's desktop-application look, written as this repository's own CSS. `documents/features.md` ("The shell around the windows") records what was observed.
 
 Pane chrome:
 
@@ -272,8 +272,8 @@ Acceptance:
 - `/θεός κύριος` returns verses containing either word. The count equals the union of the two single-word searches.
 - `@codes` on a word in these forms filter it exactly as in `*` searches.
 - `;`, `(`, `~`, and `=` show the "not supported yet" message.
-- Every query in `SEARCH_SYNTAX.md` returns the same results as before phase 1b.
-- `SEARCH_SYNTAX.md` and the `?` help panel document the three forms.
+- Every query in `documents/SEARCH_SYNTAX.md` returns the same results as before phase 1b.
+- `documents/SEARCH_SYNTAX.md` and the `?` help panel document the three forms.
 
 ### Phase 2 — Second version
 
@@ -345,7 +345,7 @@ Finish the LXX import beyond the 12 Minor Prophets. Add one morphology-tagged He
 Acceptance:
 
 - Every LXX book this importer claims to support can be opened in Browse.
-- Hebrew morphology is queryable with its own codes, documented in `SEARCH_SYNTAX.md`, and those codes are not MorphGNT codes.
+- Hebrew morphology is queryable with its own codes, documented in `documents/SEARCH_SYNTAX.md`, and those codes are not MorphGNT codes.
 - A sample of Psalms references demonstrates the verse map (Hebrew numbering versus the English text).
 - License rows exist for both corpora.
 
@@ -367,8 +367,8 @@ Acceptance:
 Do not schedule these until phase 4 is in use:
 
 - Maps, manuscript images, audio.
-- The discourse layer in `DISCOURSE_FEATURES_PLAN.md`.
-- Bookmarks, notes, and accounts (`ARCHITECTURE.md` future list).
+- The discourse layer in `documents/DISCOURSE_FEATURES_PLAN.md`.
+- Bookmarks, notes, and accounts (`documents/ARCHITECTURE.md` future list).
 - More English versions. One aligned text is enough to prove the column.
 
 ## Done
@@ -377,7 +377,7 @@ The spec is satisfied for a daily Greek study app when phases 1, 1b, and 2–4 p
 
 ## Source of this plan
 
-Written from this repository (`README.md`, `ARCHITECTURE.md`, `app.py`) and from the public OpenBible page: three panes (Search, Browse, Analysis), Freeze, version switching, and a large multi-language catalog. The catalog size is a boundary, not a backlog.
+Written from this repository (`README.md`, `documents/ARCHITECTURE.md`, `app.py`) and from the public OpenBible page: three panes (Search, Browse, Analysis), Freeze, version switching, and a large multi-language catalog. The catalog size is a boundary, not a backlog.
 
 Revised 29 Oct 2026 after reading OpenBible's command handler, Analysis tab code, and stylesheets. That pass added the Look and feel and Command line sections, hover-to-inspect, result-driven Browse, phase 1b, and `verse_map`.
 
