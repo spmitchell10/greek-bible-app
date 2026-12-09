@@ -137,7 +137,7 @@ Every imported text records `source_name`, `source_url`, and `license` in the da
 Allowed for this spec:
 
 - MorphGNT / SBLGNT, already imported (CC BY-SA).
-- A public-domain English Bible: WEB, KJV, or ASV. Pick one in phase 2 and stay with it until alignment is solid.
+- A public-domain English Bible. Phase 2 uses the Berean Standard Bible (BSB), dedicated to the public domain on 30 April 2023 ([terms](https://berean.bible/terms.htm)). Import its text verbatim: the publisher asks that altered texts not carry the Berean name. Stay with the BSB until alignment is solid. WEB, KJV (public domain outside the UK), and ASV are also allowed, but more English versions are out of this sequence.
 - A public-domain or openly licensed Greek lexicon with article text, such as Abbott-Smith. The MorphGNT gloss table is not that lexicon.
 - Treasury of Scripture Knowledge (public domain).
 
@@ -150,11 +150,17 @@ Not allowed:
 
 Phase 1 adds no tables. Later phases add the tables below. Greek tokens stay in `words`. English verses and lexicon articles do not become rows of `words`.
 
-Book identity stays the current scheme: NT `01`–`27`, LXX `40`–`78`. English verses use those NT codes. A `verse_map` is required wherever a source's chapter or verse numbering differs (Psalms and the LXX are the known cases). Do not assume `book + chapter + verse` matches across versions until that row exists.
+Book identity stays the current scheme: NT `01`–`27`, LXX `40`–`78`. English verses use those NT codes. A `verse_map` is required wherever a source's chapter or verse numbering differs (Psalms, the LXX, and three BSB New Testament verses listed in phase 2 are the known cases). Do not assume `book + chapter + verse` matches across versions until that row exists.
+
+`verse_map` sends each source verse to one canonical verse:
+
+- Several source verses may map to the same canonical verse. Browse shows them in order beside it, each with its own source verse number.
+- A source verse that covers two canonical verses keeps its own number. The canonical verse it absorbs has no English of its own and shows the usual gap.
+- A source verse with no canonical verse at its number needs no row. Browse shows it in place with an empty Greek column.
 
 ```sql
 CREATE TABLE sources (
-    id TEXT PRIMARY KEY,          -- 'sblgnt', 'web', 'abbott-smith', 'tsk'
+    id TEXT PRIMARY KEY,          -- 'sblgnt', 'bsb', 'abbott-smith', 'tsk'
     name TEXT NOT NULL,
     kind TEXT NOT NULL,           -- 'bible' | 'lexicon' | 'crossrefs'
     language TEXT NOT NULL,
@@ -272,14 +278,30 @@ Acceptance:
 
 Effort: 3–5 weeks.
 
-Add one public-domain English Bible, aligned to NT `book_code`, chapter, and verse.
+Add the Berean Standard Bible (BSB), aligned to NT `book_code`, chapter, and verse.
+
+Source: `https://bereanbible.com/bsb.txt`, one verse per line (`Book C:V`, a tab, then the text). Import the New Testament only. Record the download date and the file's SHA-256 in this phase's notes when the import lands, because the publisher revises the file. A line with a reference and no text is a verse the BSB omits: store no row for it.
+
+Alignment with the MorphGNT SBLGNT in `words`, checked on 9 Dec 2026 by comparing every NT verse in `bsb.txt` with `greek_nt.db`:
+
+| Case | Verses | Handling |
+| --- | --- | --- |
+| In neither text | Matt 17:21, 18:11, 23:14; Mark 7:16, 9:44, 9:46, 11:26, 15:28; Luke 17:36, 23:17; John 5:4; Acts 8:37, 15:34, 24:7, 28:29 | Nothing to show |
+| Greek, no English | Rom 16:24 | Visible gap |
+| English, no Greek | John 7:53–8:11; Rom 16:25–27 | English with an empty Greek column |
+| Two English verses, one Greek | Acts 19:40–41; 2 Cor 13:12–13 | `verse_map` rows: Acts 19:41 → 19:40, 2 Cor 13:13 → 13:12, 2 Cor 13:14 → 13:13 |
+| One English verse, two Greek | 3 John 14 covers Greek 14–15; Rev 12:17 covers Greek 12:17–18 | No row; Greek 3 John 15 and Rev 12:18 show a gap |
 
 Acceptance:
 
-- The source row records name, URL, and license.
+- The source row records name, URL, and license ("public domain", with the dedication date).
+- Every NT book name in `bsb.txt` maps onto `books.book_code`. An unmapped name fails the import with a report, rather than being skipped silently.
+- After import, the importer compares its verse list with `words` and reports any difference not in the table above.
 - Browse can show Greek only, or Greek and English for the same chapter.
-- A missing English verse leaves a visible gap and does not shift later verses.
-- A search hit can show the English of that verse under the Greek.
+- A missing English verse leaves a visible gap and does not shift later verses. Rom 16:24 shows Greek beside a gap.
+- An English verse with no Greek shows in place with an empty Greek column. John 7:53 follows 7:52, John 8:1–11 come before 8:12, and Rom 16:25–27 follow 16:24.
+- Mapped verses show beside their canonical verse with their own BSB numbers. Greek 2 Cor 13:12 shows BSB 13:12 and 13:13, Greek 13:13 shows BSB 13:14, and Greek Acts 19:40 shows BSB 19:40 and 19:41.
+- A search hit can show the English of that verse under the Greek, following `verse_map`.
 - LXX chapters, which have no English row yet, stay Greek-only.
 - Re-running `setup_database.py` does not duplicate English rows.
 
@@ -355,3 +377,5 @@ The spec is satisfied for a daily Greek study app when phases 1, 1b, and 2–4 p
 Written from this repository (`README.md`, `ARCHITECTURE.md`, `app.py`) and from the public OpenBible page: three panes (Search, Browse, Analysis), Freeze, version switching, and a large multi-language catalog. The catalog size is a boundary, not a backlog.
 
 Revised 29 Oct 2026 after reading OpenBible's command handler, Analysis tab code, and stylesheets. That pass added the Look and feel and Command line sections, hover-to-inspect, result-driven Browse, phase 1b, and `verse_map`.
+
+Revised 9 Dec 2026: chose the BSB for phase 2, and recorded its verse alignment with the SBLGNT and the `verse_map` rules that alignment needs.
