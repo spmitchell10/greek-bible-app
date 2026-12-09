@@ -122,8 +122,9 @@ One field, `#advanced-search`, does search and navigation. Input is read in this
    - `/w1 w2` finds verses containing any of the words.
    - A word may carry `@codes` with this app's meaning. Words match by lemma, as bare words do in `parse_query` today (`lemma = ?`). BibleWorks matches inflected forms here. Form matching is out of scope until a later change to this spec.
    - `;`, `(`, `~`, and `=` are reserved. They show "That BibleWorks search form is not supported yet."
+   - Words in Latin letters search the English version instead of the Greek (phase 2b): `.God love` works as `.θεός ἀγάπη` does.
 3. **Reference.** Text that parses as a reference (`Rom 8:28`, `1 Cor 13`, `John 3:16`) moves Browse to that chapter and verse. A chapter-only reference opens verse 1. Extend `parse_verse_reference` for chapter-only input. Do not write a second parser.
-4. **Anything else** goes to `parse_query` as it does today, so existing bare queries keep working.
+4. **Anything else** goes to `parse_query` as it does today, so existing bare queries keep working. From phase 2b, bare words in Latin letters search the English version as `.` does.
 5. If `parse_query` cannot read it either (an error or no terms), the message line shows: "Not a search or a reference. Start a search with * . ' or /, or type a reference like Rom 8:28."
 
 History stores every entry that ran. Up and Down step through it.
@@ -177,6 +178,15 @@ CREATE TABLE version_verses (
     PRIMARY KEY (source_id, book_code, chapter, verse)
 );
 
+-- Phase 2b: full-text index over version_verses.text for English search.
+-- Rebuilt by the importer after each import.
+CREATE VIRTUAL TABLE version_fts USING fts5(
+    text,
+    content = 'version_verses',
+    content_rowid = 'rowid',
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
 CREATE TABLE lexicon_entries (
     source_id TEXT NOT NULL,
     lemma TEXT NOT NULL,          -- same lemma string as words.lemma
@@ -224,10 +234,11 @@ Phase 1 uses the routes that exist and adds one. Phase 1b extends one.
 | Phase 2 | `GET /api/sources` | Lists bible sources and licenses. |
 | Phase 2 | `GET /api/verse-text` | Query: `source`, `book_code`, `chapter`. Returns the English (or other) verses for that chapter. |
 | Phase 2 | `POST /api/advanced-search` | Also accepts an optional `version` (a source id). Each NT verse in the results then carries `english`, the verses beside it. Without `version`, results are unchanged. |
+| Phase 2b | `POST /api/advanced-search` | A query whose words are in Latin letters searches `version` instead of the Greek. The response sets `is_english_search` and returns one result per matching verse of that version: its own reference, the canonical Greek verse beside it (through `verse_map`) with `verse_tokens`, and `english` with the matched words marked. Greek queries return what they return today. |
 | Phase 3 | `GET /api/lexicon` | Query: `lemma`. Returns the article, or 404 when the lemma is absent. |
 | Phase 4 | `GET /api/cross-refs` | Query: `book_code`, `chapter`, `verse`. Returns reference pairs for that verse. |
 
-Search continues to run on `words`. A hit's English line is a lookup in `version_verses`, not a second morphological index.
+Greek search continues to run on `words`. A hit's English line is a lookup in `version_verses`, not a second morphological index. English search (phase 2b) runs on `version_fts`, a word index with no morphology.
 
 ## Phases
 
@@ -307,6 +318,80 @@ Acceptance:
 - Re-running `setup_database.py` does not duplicate English rows.
 
 Import notes: `import_bsb.py` landed on 9 Dec 2026. The `bsb.txt` it read that day had SHA-256 `2ac3af1de52d4e68261cba91d85c320b7eadc6560e830d99e591767b8ff5ca96` and gave 7,941 NT verses. The source row is `bsb`, "Berean Standard Bible", `https://bereanbible.com/bsb.txt`, "Public domain (dedicated 30 April 2023)". The alignment check found no differences beyond the table above.
+
+### Phase 2b — English search
+
+Effort: 1–2 weeks. Needs phases 1b and 2. May run alongside phase 3.
+
+Search the BSB from the command line with the forms phase 1b added for Greek, so `.God love` works as `.θεός ἀγάπη` does.
+
+Which text a query searches is decided by its words. Words in Latin letters search the English version: the BSB, the only one imported. Words in Greek letters search the Greek, as today. A `[Book] +` prefix does not count toward this. English search works whether Browse is showing Greek only or Greek and English. It covers what the BSB covers, the New Testament.
+
+| Input | Finds |
+| --- | --- |
+| `.God love` | Verses containing every word, in any order and at any distance |
+| `'love of God` | The words as an adjacent phrase, in English order |
+| `/grace peace` | Verses containing any of the words |
+| `love`, or `God love`, with no prefix | The same as `.` |
+| `lov*` in any of the above | Words that begin with the letters before `*`: love, loved, loves, loving |
+| `[John] + .God love` | Any of the above, limited to the named books |
+
+How English words match:
+
+- Whole words, ignoring case. "God" matches "God" and the "God" in "God’s", because an apostrophe separates words. It does not match "godly" or "ungodly"; `god*` does.
+- No stemming. "love" does not find "loved"; `love*` and `lov*` do.
+- Punctuation and quotation marks are ignored, so `'love of God` matches "the love of God, and".
+- `*` works only at the end of a word. `?` and leading wildcards are not supported.
+- The search runs on `version_fts`, an SQLite FTS5 index over `version_verses.text` (see Data model). Each typed word is passed to FTS5 as a quoted string, so FTS5 operators typed by the user are not interpreted.
+
+Greek-only syntax, with the message it shows when used with English words:
+
+| Used with English words | Message |
+| --- | --- |
+| `@codes`, or a part-of-speech token such as `[noun]` | "Morphology codes and part-of-speech tokens work only on Greek words." |
+| `*`, `&`, or `W#` (for example `*love`) | "To search the English, start with . ' or /, or type the words alone." |
+| Greek and English words in one query (`.θεός love`) | "Use Greek words or English words in one search, not both." |
+| No English version imported | "English search needs the BSB. Run python import_bsb.py." |
+| The Greek New Testament unchecked in Options | "English search covers the New Testament only." |
+
+`*rel` and `*inf` take verse references and are unchanged. `;`, `(`, `~`, and `=` stay reserved.
+
+Results:
+
+- One hit per matching BSB verse. The result count reads "N verses" and stops at 500 verses, marked "(limited)".
+- Each hit shows its BSB reference, the Greek of the canonical verse it sits beside (through `verse_map`), and the English with the matched words highlighted. English hits show the English whatever the version control says.
+- Greek words in an English hit fill Analysis as in any other hit. English words are not inspectable.
+- Selecting a hit moves Browse to the canonical Greek verse. If Browse is showing Greek only, it switches to Greek + BSB so the matched English is in view. A hit with no Greek (John 7:53–8:11, Rom 16:25–27) moves Browse to its English-only row.
+
+Work:
+
+- `import_bsb.py` creates `version_fts` and rebuilds it after each import.
+- `query_parser.py` decides between Greek and English and turns the English forms into FTS5 queries: `.` joins words with AND, `/` with OR, and `'` makes one phrase.
+- `/api/advanced-search` runs English queries and returns hits as described under API.
+- `static/script.js` renders English hits, highlights the matched words, follows hits to the canonical verse, and turns English on in Browse when needed.
+- `documents/SEARCH_SYNTAX.md`, `README.md`, the `?` help panel, and the starting examples (`.God love`) document English search.
+
+Acceptance (counts measured on 9 Dec 2026 against the BSB in `greek_nt.db`):
+
+- `.God love` returns 52 verses, the same set as counting every BSB verse that contains both words.
+- "God" matches "God’s" and not "godly". `god*` matches "godly".
+- `'love of God` returns 8 verses: Luke 11:42, John 5:42, Rom 8:39, 2 Cor 13:14, 1 John 2:5, 3:17, 5:3, and Jude 1:21. Selecting 2 Cor 13:14 moves Browse to Greek 2 Cor 13:13 with BSB 13:14 beside it.
+- `/grace peace` returns the union of the verses from `.grace` and `.peace`.
+- `love` with no prefix returns the same 191 verses as `.love`.
+- `adulter*` finds John 8:3 and 8:4. Selecting either shows John 8 with English on and that English-only row marked.
+- `[John] + .God love` returns only verses in John.
+- Each message in the table above appears for its case, and nothing else changes.
+- Greek words in an English hit fill Analysis on hover and click.
+- Every Greek query in `documents/SEARCH_SYNTAX.md`, and every phase 1b check, returns the same results as before phase 2b.
+- Re-running `import_bsb.py` rebuilds `version_fts`; `.God love` still returns 52 verses.
+- `documents/SEARCH_SYNTAX.md`, `README.md`, and the `?` help panel document English search.
+
+Out of scope until a later change to this spec:
+
+- Stemming or inflected forms, such as "loved" for "love". Use `*`.
+- Finding the Greek word behind an English word. That needs word-level alignment; the BSB publishes interlinear tables with Strong's numbers that could support it later.
+- `&`, `W#`, `*rel`, and `*inf` with English words.
+- Searching Greek and English in one query.
 
 ### Phase 3 — Lexicon article
 
