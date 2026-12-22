@@ -7,6 +7,7 @@ import sqlite3
 import requests
 import os
 import re
+import sys
 from typing import List, Tuple
 
 # MorphGNT GitHub repository - contains morphologically tagged Greek NT
@@ -322,6 +323,22 @@ def populate_database(conn):
     print(f"[OK] Database populated with {word_count} words!")
 
 
+def missing_data() -> List[str]:
+    """Name whatever failed to download, so a deploy build stops instead of shipping it."""
+    conn = sqlite3.connect("greek_nt.db")
+    loaded = {row[0] for row in conn.execute("SELECT DISTINCT book_code FROM words")}
+    missing = [book[1] for book in NT_BOOKS if book[0] not in loaded]
+    for table, label in (("lexicon", "English glosses"), ("version_verses", "BSB text")):
+        try:
+            found = conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
+        except sqlite3.OperationalError:
+            found = None
+        if not found:
+            missing.append(label)
+    conn.close()
+    return missing
+
+
 def main():
     """Main setup function."""
     print("=" * 60)
@@ -383,6 +400,11 @@ def main():
     else:
         print("[WARN] Could not download the BSB — run 'python import_bsb.py' later.")
     print()
+
+    missing = missing_data()
+    if missing:
+        print(f"[ERROR] Setup is incomplete, missing: {', '.join(missing)}")
+        sys.exit(1)
 
     print("=" * 60)
     print("Setup complete! Run 'python app.py' to start the application.")
